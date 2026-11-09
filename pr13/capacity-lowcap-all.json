@@ -1,0 +1,72 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "12000",
+        "NW_OUT": "12000"
+      },
+      "doc": "PR #13 lowcap-all: every broker declared at NW_IN = NW_OUT = 12000 KB/s. Live traffic is ~3000 KB/s in (produce + in-sync replication) and ~6000 KB/s out (consumers + in-sync replication), so at the default target utilization 0.8 the follower headroom is ~6.6 MB/s and the leader headroom ~3.6 MB/s -- small enough that a few MB/s of extra client traffic moves them visibly."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "12000",
+        "NW_OUT": "12000"
+      },
+      "doc": "PR #13 lowcap-all: every broker declared at NW_IN = NW_OUT = 12000 KB/s. Live traffic is ~3000 KB/s in (produce + in-sync replication) and ~6000 KB/s out (consumers + in-sync replication), so at the default target utilization 0.8 the follower headroom is ~6.6 MB/s and the leader headroom ~3.6 MB/s -- small enough that a few MB/s of extra client traffic moves them visibly."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "12000",
+        "NW_OUT": "12000"
+      },
+      "doc": "PR #13 lowcap-all: every broker declared at NW_IN = NW_OUT = 12000 KB/s. Live traffic is ~3000 KB/s in (produce + in-sync replication) and ~6000 KB/s out (consumers + in-sync replication), so at the default target utilization 0.8 the follower headroom is ~6.6 MB/s and the leader headroom ~3.6 MB/s -- small enough that a few MB/s of extra client traffic moves them visibly."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "12000",
+        "NW_OUT": "12000"
+      },
+      "doc": "PR #13 lowcap-all: every broker declared at NW_IN = NW_OUT = 12000 KB/s. Live traffic is ~3000 KB/s in (produce + in-sync replication) and ~6000 KB/s out (consumers + in-sync replication), so at the default target utilization 0.8 the follower headroom is ~6.6 MB/s and the leader headroom ~3.6 MB/s -- small enough that a few MB/s of extra client traffic moves them visibly."
+    }
+  ]
+}

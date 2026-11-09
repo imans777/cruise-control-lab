@@ -1,0 +1,34 @@
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/analyzer/goals/IntraBrokerDiskCapacityGoal.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/analyzer/goals/IntraBrokerDiskCapacityGoal.java
+index 66c264fedf2595052823b7bf1f486dc38ee595cf..f1ccd1fb18d4d99e505bc664b8396db483b2c932 100644
+--- a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/analyzer/goals/IntraBrokerDiskCapacityGoal.java
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/analyzer/goals/IntraBrokerDiskCapacityGoal.java
+@@ -76,9 +76,8 @@ public class IntraBrokerDiskCapacityGoal extends AbstractGoal {
+   }
+ 
+   /**
+-   * Sanity checks: For each alive broker in the cluster, the load for {@link Resource#DISK} on its alive disks is less than
+-   * the limiting capacity determined by the total capacity of alive disks multiplied by the capacity threshold.
+-   * The offline replicas of a failed disk are on no alive disk, and this goal cannot move them, so they are left out.
++   * Sanity checks: For each alive broker in the cluster, the load for {@link Resource#DISK} less than the limiting capacity
++   * determined by the total capacity of alive disks multiplied by the capacity threshold.
+    *
+    * @param clusterModel The state of the cluster.
+    * @param optimizationOptions Options to take into account during optimization.
+@@ -88,15 +87,8 @@ public class IntraBrokerDiskCapacityGoal extends AbstractGoal {
+       throws OptimizationFailureException {
+     // While proposals exclude the excludedTopics, the existingUtilization still considers replicas of the excludedTopics.
+     for (Broker broker : clusterModel.aliveBrokers()) {
+-      double existingUtilization = 0.0;
+-      double aliveDiskCapacity = 0.0;
+-      for (Disk disk : broker.disks()) {
+-        if (disk.isAlive()) {
+-          existingUtilization += disk.utilization();
+-          aliveDiskCapacity += disk.capacity();
+-        }
+-      }
+-      double allowedCapacity = aliveDiskCapacity * _balancingConstraint.capacityThreshold(RESOURCE);
++      double existingUtilization = broker.load().expectedUtilizationFor(RESOURCE);
++      double allowedCapacity = broker.capacityFor(RESOURCE) * _balancingConstraint.capacityThreshold(RESOURCE);
+       if (allowedCapacity < existingUtilization) {
+         double requiredCapacity = existingUtilization / _balancingConstraint.capacityThreshold(RESOURCE);
+         ProvisionRecommendation recommendation = new ProvisionRecommendation.Builder(ProvisionStatus.UNDER_PROVISIONED)

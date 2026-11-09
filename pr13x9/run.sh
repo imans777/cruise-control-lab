@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# PR #13 (replication throttle adjuster) x PR #9 (throttle-aware round-robin strategy), together.
+#
+#   ./pr13x9/run.sh converge <arm>   hot moves converging on a small broker (scenario 1)
+#   ./pr13x9/run.sh restore          START layout, no throttles
+#
+# Arms -- which PR is in effect -- and the Cruise Control mode each one needs (./pr13x9/cc.sh <mode>):
+#   none  neither PR: adjuster off, default strategy                        (mode off)
+#   p9    PR #9 alone: adjuster off, ThrottleAware strategy                 (mode off)
+#   p13   PR #13 alone: adjuster on, default strategy                       (mode on)
+#   both  both, with the admission wiring: adjuster on, ThrottleAware       (mode on)
+#   asis  both, cherry-picked without the wiring: adjuster on, ThrottleAware (mode asis)
+. "$(dirname "$0")/../lib.sh"
+# lib.sh sets errexit/pipefail; the summaries grep for lines that may not exist.
+set +o errexit +o pipefail
+D="$LAB/pr13x9/runs"
+mkdir -p "$D"/{dry,exec,logs}
+
+EXCL="__.%2A%7Cbig%7Cidle%7Csolo%7Cburst%7Clagt%7Clab-pr.%2A"   # lab-pr.*: other PRs' scratch topics (idle ones made the plan move nothing that writes)
+GOALS="goals=ReplicaDistributionGoal&skip_hard_goal_check=true&excluded_topics=$EXCL&destination_broker_ids=3"
+STRATEGY="replica_movement_strategies=${X9_STRATEGY:-ThrottleAwareRoundRobinBrokerReplicaMovementStrategy}"   # experiment-all: X9_STRATEGY=ThrottleAwareReplicaMovementStrategy (renamed with the round-robin drop)
+THROTTLE="${THROTTLE:-2097152}"     # what an operator asked for: 2 MB/s
+CONCURRENCY="${CONCURRENCY:-5}"
+B3_NW_IN_KB=3500
+
+mode_needed() { case "$1" in none|p9) echo off ;; p13|both) echo on ;; asis) echo asis ;; *) echo "?" ;; esac; }
+live_mode() {
+  local pid out
+  pid=$(pgrep -f 'java.*KafkaCruiseControlMain' | head -1)
+  out=$(lsof -p "${pid:-0}" -a -d 1 2>/dev/null | awk 'NR>1{print $NF}')
+  case "$out" in "$LAB/pr13x9/runs/logs/cc-"*.out) basename "$out" .out | sed 's/^cc-//' ;; *) echo "none-of-ours" ;; esac
+}
+
+fetch() {  # fetch <outfile> <query> -- DRY RUNS ONLY
+  local out="$1" q="$2" code id i=0
+  code=$(curl -sS -X POST -D /tmp/x9.h -o "$out" -w '%{http_code}' "$CC/$q")
+  id=$(awk 'tolower($1)=="user-task-id:"{print $2}' /tmp/x9.h | tr -d '\r')
+  while [ "$code" = "202" ] && [ $i -lt 100 ]; do
+    sleep 3; i=$((i + 1))
+    code=$(curl -sS -X POST -H "User-Task-ID: $id" -o "$out" -w '%{http_code}' "$CC/$q")
+  done
+  echo "$code"
+}
+
+execute_once() {  # POST an execution exactly once
+  local out="$1" q="$2" code id
+  code=$(curl -sS -X POST -D /tmp/x9e.h -o "$out" -w '%{http_code}' "$CC/$q")
+  id=$(awk 'tolower($1)=="user-task-id:"{print $2}' /tmp/x9e.h | tr -d '\r')
+  echo "$code $id"
+}
+
+log_offset() { wc -c < "$LAB/logs/kafkacruisecontrol.log" 2>/dev/null | tr -d ' '; }
+log_since() { tail -c "+$(( ${1:-1} ))" "$LAB/logs/kafkacruisecontrol.log" 2>/dev/null || true; }
+
+restore() {
+  hr; echo "restore: START layout, no throttles"
+  ./pr25/throttles.py clean >/dev/null 2>&1 || true
+  ./pr13/run.sh reset 2>&1 | grep -E 'leadership OK|retention|brokers:|topics:' | sed 's/^/  /'
+}
+
+displace_off_b3() {
+  # From START, take every `hot` replica off broker 3 (followers of hot-1/7, leaders of hot-2/5/8),
+  # unthrottled, so that a rebalance restricted to destination broker 3 moves ~5 of them back at once.
+  hr; echo "displacing every hot replica off broker 3"
+  cat > "$LAB/reassign/x9-displace.json" <<'JSON'
+{"version":1,"partitions":[
+ {"topic":"hot","partition":1,"replicas":[2,1]},
+ {"topic":"hot","partition":7,"replicas":[2,1]},
+ {"topic":"hot","partition":2,"replicas":[1,2]},
+ {"topic":"hot","partition":5,"replicas":[2,1]},
+ {"topic":"hot","partition":8,"replicas":[1,2]}]}
+JSON
+  docker compose cp "$LAB/reassign/x9-displace.json" kafka1:/tmp/x9-displace.json >/dev/null
+  K kafka-reassign-partitions.sh --bootstrap-server kafka1:9092 --reassignment-json-file /tmp/x9-displace.json --execute 2>&1 \
+    | grep -E 'Successfully|Error|Exception' | sed 's/^/  /'
+  local i
+  for i in $(seq 1 60); do
+    sleep 5
+    K kafka-reassign-partitions.sh --bootstrap-server kafka1:9092 --reassignment-json-file /tmp/x9-displace.json --verify 2>/dev/null \
+      | grep -q 'is still in progress' || { echo "  displacement complete after $((i*5))s"; return 0; }
+  done
+  echo "FATAL: displacement did not complete"; exit 1
+}
+
+probe_plan() {  # wait until the model offers >= 4 moves onto broker 3
+  local i moves
+  for i in $(seq 1 30); do
+    fetch "$D/dry/probe.txt" "rebalance?dryrun=true&$GOALS" >/dev/null
+    moves=$(sed -n 's/^Optimization has \([0-9]*\) inter-broker replica.*/\1/p' "$D/dry/probe.txt" | sed -n '1,1p')
+    [ "${moves:-0}" -ge 4 ] 2>/dev/null && { echo "  plan available after $((i*15))s: $moves move(s) onto broker 3"; return 0; }
+    sleep 15
+  done
+  echo "FATAL: no plan with >= 4 moves onto broker 3"; exit 1
+}
+
+summarize() {  # summarize <tag> <log offset>
+  local tag="$1" loff="$2"
+  hr; echo "  [$tag] what happened"
+  echo "  admissions per planning call (Executor will execute N task(s)):"
+  log_since "$loff" | grep 'Executor will execute' \
+    | sed -E 's/^\[[0-9-]+ ([0-9:]+),[0-9]+\].*Executor will execute ([0-9]+) task.*/    \1  \2/' | head -20
+  echo "  movements completed (time  done/total):"
+  log_since "$loff" | grep -E 'inter-broker partition movements completed' \
+    | sed -E 's/^\[[0-9-]+ ([0-9:]+),[0-9]+\].*: ([0-9]+\/[0-9]+) \(.*/    \1  \2/' | head -20
+  echo "  escalations:"
+  log_since "$loff" | grep -E 'made no progress for' \
+    | sed -E 's/^\[[0-9-]+ ([0-9:]+),[0-9]+\] [A-Z]+ The movement of ([^ ]+) .*raised from ([0-9]+) to ([0-9]+).*/    \1  \2  \3 -> \4/' | head -20
+  echo "  broker 3 follower throttle changes (adjuster):"
+  log_since "$loff" | grep -E 'Concurrency adjuster changed the replication throttle of broker 3 ' \
+    | sed -E 's/^\[[0-9-]+ ([0-9:]+),[0-9]+\].*follower: ([0-9]+) -> ([0-9]+) bytes\/sec\)\.?.*/    \1  F \2 -> \3/' | head -30
+  echo "  warnings from either PR:"
+  log_since "$loff" | grep -E 'WARN .*(replication throttle|need a|cannot catch up|exceeds)' | cut -c1-220 | sed 's/^/    /' | head -8
+  echo "  execution end:"
+  log_since "$loff" | grep -E 'Execution (succeeded|failed)|Inter-broker partition movements stopped' | cut -c1-260 | sed 's/^/    /'
+}
+
+converge() {  # converge <arm>
+  local arm="${1:?arm: none|p9|p13|both|asis}" want have
+  want=$(mode_needed "$arm"); have=$(live_mode)
+  if [ "$arm" = both ] && [ "$have" = mixed ]; then
+    B3_NW_IN_KB=100000   # mixed: the same code at the brokers' normal capacity (cc/capacity-jbod.json)
+  elif [ "$want" != "$have" ]; then
+    echo "FATAL: arm '$arm' needs ./pr13x9/cc.sh $want (live: $have)"
+    [ "$arm" = both ] && echo "       or ./pr13x9/cc.sh mixed: the same code with broker 3 at its normal capacity"
+    exit 1
+  fi
+  local tag="converge-$arm-$THROTTLE"
+  [ "$have" = mixed ] && tag="${tag/-$arm-/-mixed-$arm-}"
+  hr; echo "[$arm] 1  hot moves converging on broker 3 (declared NW_IN ${B3_NW_IN_KB} KB/s)"
+  [ "$have" = mixed ] && echo "  (mixed: broker 3 has ~75 MB/s of inbound headroom, so the budget is not expected to hold movements back)"
+  cat <<TXT
+  ~5 hot partitions (~500 KB/s each, at their retention limit) move onto broker 3 at once:
+  concurrent_partition_movements_per_broker=$CONCURRENCY, replication_throttle=$THROTTLE.
+  Broker 3's inbound headroom (0.8 x 3500 KB/s minus what it already receives) has room for
+  about two of them at 2 x their write rate. Each needs ~2 MB/s to finish at all.
+TXT
+  restore
+  displace_off_b3
+  wait_model_ready >/dev/null || true
+  # Broker metrics are 20 s windows: give the model ~5 of them to see broker 3 without its hot replicas,
+  # or the headroom it computes still includes the traffic the displacement just took away.
+  echo "  waiting 100 s for the broker metrics to reflect the displacement"; sleep 100
+  probe_plan
+  local q="rebalance?dryrun=false&$GOALS&concurrent_partition_movements_per_broker=$CONCURRENCY&replication_throttle=$THROTTLE"
+  case "$arm" in p9|both|asis) q="$q&$STRATEGY" ;; esac
+  echo "  throttles before (must be empty):"; ./pr25/throttles.py | sed 's/^/    /'
+  echo "  request: $q"
+  local loff; loff=$(log_offset)
+  python3 -u "$LAB/pr13x9/nic.py" --interval 3 > "$D/exec/$tag-nic.txt" 2>&1 &
+  local nic=$!
+  python3 -u "$LAB/pr13/watch.py" --label "$tag" --timeout "${TIMEOUT:-1500}" --stop-after "${STOP_AFTER:-900}" \
+    > "$D/exec/$tag-timeline.txt" 2>&1 &
+  local watcher=$!
+  sleep 1
+  local res; res=$(execute_once "$D/exec/$tag.body" "$q")
+  echo "  POSTed once: HTTP ${res%% *}  user-task-id ${res##* }"
+  sed -n 's/^\(Optimization has .*\)/  plan: \1/p' "$D/exec/$tag.body" | sed -n '1,1p'
+  wait $watcher || true
+  kill -TERM $nic 2>/dev/null; wait $nic 2>/dev/null || true
+  grep -E 'STOPPED|ended|succeeded|stopped' "$D/exec/$tag-timeline.txt" | tail -3 | sed 's/^/  /'
+  summarize "$tag" "$loff"
+  echo "  broker NICs during the execution:"; sed -n '/NIC summary/,$p' "$D/exec/$tag-nic.txt" | sed 's/^/  /'
+  # Broker 3's declared NW_IN (3500 KB/s, or 100000 KB/s in mixed); the adjuster's target is 0.8 of it.
+  awk -v cap="$(awk -v k="$B3_NW_IN_KB" 'BEGIN { printf "%.3f", k / 1024 }')" '/^[0-9:]+ b1/ { n++; v = $(NF-2); if (v > cap) over++; if (v > 0.8 * cap) above++ }
+       END { if (n) printf "  broker 3 inbound: %d samples, %d%% above the 0.8 target (%.2f MB/s), %d%% above its declared capacity (%.2f MB/s)\n", n, 100*above/n, 0.8*cap, 100*over/n, cap }' \
+    "$D/exec/$tag-nic.txt"
+  echo "  saved: $D/exec/$tag-{timeline,nic}.txt"
+  ./pr25/throttles.py clean >/dev/null 2>&1 || true
+}
+
+case "${1:-}" in
+  converge) converge "${2:-}" ;;
+  restore) restore ;;
+  *) sed -n '2,13p' "$0" ;;
+esac

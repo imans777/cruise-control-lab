@@ -1,0 +1,69 @@
+# The Cruise Control builds the scenarios run. ./builds.sh reads this file; a cell names its build by the
+# first column and finds it at $BUILDS_DIR/<name>.
+#
+# name <TAB> commit (full SHA, fetched from $CC_GIT_URL) <TAB> patch applied on top, or - <TAB> what it is
+#
+# "fork #N" = https://github.com/imans777/cruise-control/pull/N. A commit that is no longer a branch head
+# (a PR force-pushed since its scenarios ran) is still fetchable by SHA. "upstream main" is
+# cruise-control-for-kafka/cruise-control main at that commit.
+cruise-control-main	24a555b631b1fd134c784a33817ca7f8f89480c9	-	upstream main (Maven Central publishing, #2426): BASELINE=1 ./start-cc.sh
+cc-base	24a555b631b1fd134c784a33817ca7f8f89480c9	-	upstream main, same commit: the base side of pr25 and pr29
+cc-pr10-base	b2bea48e395f366f257789cba9e4da71601a69d5	-	upstream main: the merge base of fork #1 #2 #4 #5 #6 #8 #10 #11 #15 #18 #20
+cc-pr30-base	fc85868e6e21ffa4b232fe3fbfb0f156efb3be56	-	upstream main: the base of fork #24 and #30
+cc-pr35-base	f63d19c38117a6d9027146bfd4c2cd06a51112b3	-	upstream main: the base of fork #35 and #37, and of experiment-all
+cc-pr7-base	3cb54bb04ad4cbbd379fee23efa3ffc53982e543	-	upstream main: the rebase target of fork #7 and #26
+cc-pr1	3fa4369721df1ff65610c4c47cd870d31548eb58	-	fork #1: destination_broker_ids scopes a disk rebalance, broker by broker
+cc-pr2	02ba9cfbe39d447495852bfa34258eee9b2d273b	-	fork #2: stop an intra-broker execution mid-move
+cc-pr2-head	bb47dc91cbd90ef4cccb52679e60ecd2ab454aa2	-	fork #2 before the no-response fix
+cc-pr2-dead	f6794cee03cd5b9b040c327deb6ebc80f48d639c	-	fork #2 with the no-response fix
+cc-pr3	778d87582a78b95819f99df2fa12dbd87793d3b5	-	fork #3: disk-level detail in rebalance_disk / remove_disks results
+cc-pr4	a9ae012ee81eb8c4e4dac594a312067130e854a2	-	fork #4: destination_broker_ids honoured by replica swaps
+cc-pr5	be83a9ce04f3dbce4e73c6cf17f5a59164bc4ce2	-	fork #5: RF decrease with offline replicas or lagging followers
+cc-pr6	bf58b2c7a774dfb3e1e0767cb0f5b9df694e0f60	-	fork #6: included_topics
+cc-pr7	04fa44bcf4dbfaec4e19d16b4bf9e4f13fde401d	-	fork #7: an intra-broker disk balance band of its own
+cc-pr8	0114606a99165833213c7b7771efb50a5a08d5a0	-	fork #8: which disks are in the cluster model, and whose capacity counts
+cc-pr8-nogoalfix	0114606a99165833213c7b7771efb50a5a08d5a0	patches/cc-pr8-nogoalfix.diff	fork #8 with only its IntraBrokerDiskCapacityGoal fix reverted (lab only)
+cc-pr8-rebase	117bb80117a8d2079550a585a1b38076c9eab596	-	fork #8 rebased onto a later main
+cc-pr9-before	d69f4f3f18c089d829de5995bec26ea1aa4460b1	-	fork #9 before the idle-side exception fix
+cc-pr10	21c8c8fd570bc317967757bc31b78f23adc65dd2	-	fork #10: IntraBrokerDiskUsageDistributionGoal busy loop and one-way swaps
+cc-pr10-c1	6f433193c38f4ac75f11a9162f4a7989834ab427	-	fork #10, first commit only
+cc-pr11	cc150296f8e967ca9f2d6ddb661305fe0dd2e8df	-	fork #11: OneReplicaPerPartitionMovementStrategy
+cc-pr13	761497cbe6facaf9046c71230e48e002c265a971	-	fork #13 v1: the concurrency adjuster adjusts the replication throttle
+cc-pr13-diag	761497cbe6facaf9046c71230e48e002c265a971	patches/cc-pr13-diag.diff	fork #13 v1 + logging of the throttle adjuster's inputs (lab only)
+cc-pr13-fix	761497cbe6facaf9046c71230e48e002c265a971	patches/cc-pr13-fix.diff	fork #13 v1 + broker-level replication byte rates (lab only)
+cc-pr13-v2	40d0fe75c69be40ac127efc7371e15765e736189	-	fork #13 v2: never throttle in-flight movements below what they need
+cc-pr13-pr9	c4224ef09a04b0c76f3e9daaadea3385ab2b93f5	-	fork #9 stacked on #13, with the idle-side exception fix
+cc-pr13-pr9-asis	659e0b609890d38b289dcccc13a0e0c7071a54ef	patches/cc-pr13-pr9-asis.diff	fork #9 cherry-picked onto #13 as-is, without the wiring (lab only)
+cc-mixed	efb0099ebe8d2b2a3ceb4e710ca375ecdd9b8120	-	fork #9 on #13: throttle-aware movements budgeted against the adjuster
+cc-pr15	cbd098501954b1aebfdaeba1e45ae5ddcec32b8b	-	fork #15 v1: persisted execution state, recovery after a restart
+cc-pr15-v2	c5ad719376903829152a5ad8b95cabf9672ced5b	-	fork #15 v2: resume only if the cluster is as it was left
+cc-pr15x30	ba74af5b2dc9634cc09295252e7397c80a472a8c	patches/cc-pr15x30.diff	fork #15 cherry-picked onto fork #30 (lab only)
+cc-pr15x30w	ba74af5b2dc9634cc09295252e7397c80a472a8c	patches/cc-pr15x30w.diff	fork #15 on #30 + the wiring that recovers retained throttles (lab only)
+cc-pr16	97cac7ee580ad565f1a21a4c47e4691b2cf95dfb	-	fork #16: IntraBrokerDiskIORateDistributionGoal (the lab's default ./start-cc.sh build)
+cc-pr17	f88185a9221b1e64037079edc1f63b605e3001e4	-	fork #17: change a running execution's throttles
+cc-pr18	15977e0f71c45c1d3a3a4a4e117f0207c9fe76d3	-	fork #18 v1: excluded_topics on demote_broker
+cc-pr18-isr	d224ce5ffed96a562e5beba8bb032d85106cca60	-	fork #18: demoted leadership moves only to in-sync replicas
+cc-pr20	b32d49d5b57a5a52ec9f9d72a8732eaa434179ac	-	fork #20 v1: brokers and disks in one rebalance
+cc-pr20-v2	4fcc64ec2aa3358a96aa44657b511b02bc7b83d0	-	fork #20 v2
+cc-pr24	75ceca6bc9cdf50993effe7b5bf7be680706b81a	-	fork #24: execution-progress and self-healing JMX metrics
+cc-pr25	7d5c6f48a0cfa2f0287db59318bea6d0353110a8	-	fork #25: batched throttle config RPCs
+cc-pr26	94fb65a5ca0e78485ebb6987f2bea2f8c7a6110b	-	fork #26: intra-broker disk imbalance detection and self-healing
+cc-pr29	cd813e233c856e82903b04ae983e28f8baa4f90d	-	fork #29: in-flight progress and stalled-movement alerts
+cc-pr30	ba74af5b2dc9634cc09295252e7397c80a472a8c	-	fork #30: throttles removed on every exit path of an execution
+cc-pr35	6d8f856c8a2bc38a944f00c0383d2a529d0bb5ae	-	fork #35: defer movements that would overflow a log dir
+cc-f2	e753e5537c0352459c9b9da34eaac7d554177ecf	-	fork #39: queue a disk rebalance after a rebalance
+cc-f3	c5c3bc90115c21aad08cf22d166cd966c7ab5749	-	fork #37: MinTopicLeadersPerBrokerGoal holds what a request cannot fix
+cc-f4	db4c841292f46d41e0e3f1d32ed3277fa06a09e5	-	fork #38: concurrent partition movements per log dir
+cc-rf-load	41b0149d020ed1d08d390bda02b247939c3c63a7	-	fork #41: the load before the RF change in topic_configuration results
+cc-experiment-all	b2db481443422193de6f4481e7052e85a4c2efb4	-	experiment-all branch worktree that experiment-all/ea.sh applies PRs in
+cc-ea-lab	8eac009907c7829fd6b8e730d9059aeeeadde5a2	-	experiment-all tip: what experiment-all/run.sh serves in place of each PR
+cc-ea-release	8eac009907c7829fd6b8e730d9059aeeeadde5a2	-	experiment-all tip, packaged by experiment-all/release.sh
+cc-ea-rf	9c54f088f4cbcbd7c64a9c590cf285a8cba95d95	-	experiment-all with #41
+cc-ea-lab-9aa7e46d	9aa7e46d1526f0e8c256361f47ad1e4fee5e2806	-	experiment-all with #18, before #41
+cc-ea-lab-pr40	0f8bfdd8101e0e0c8cd94732b6b2829121905494	-	experiment-all with #40 (remove_disks placed by the intra-broker goals)
+cc-ea-lab-0f3cd2de	0f3cd2de4ebb65c7850565d079cd325fe5275b3f	-	experiment-all before #40
+cc-ea-next	8d4dc8e799ca875f5721babc0f8691ac354bebcc	-	experiment-all before the BUGS-TO-FIX round
+cc-ea-lab-f	218dc09f63626ae99bfdc40c66c656a403aa6b5a	-	experiment-all after phase F (all PRs in)
+cc-ea-lab-pre35	c33cffbd97109697181ff50affd210a9b4c3d930	-	experiment-all before #35 was taken out
+cc-ea-lab-pre35fix	c33cffbd97109697181ff50affd210a9b4c3d930	patches/cc-ea-lab-pre35fix.diff	the same + the /state throttle-lock fix (lab only)
+cc-ea-p15g	9c54f088f4cbcbd7c64a9c590cf285a8cba95d95	patches/cc-ea-p15g.diff	experiment-all with #41 + the #15 gap fixes as first written (lab only)

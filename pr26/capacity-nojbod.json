@@ -1,0 +1,60 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "40000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Single declared log dir, so LoadMonitor.hasBrokerWithMultipleLogDirs() is false and PR #26 skips intra-broker goal violation detection. The brokers really have four log dirs; this file only changes what Cruise Control is TOLD. 40000 MB keeps the broker's total DISK capacity equal to the JBOD file's 4x10000, so the inter-broker goals see the same cluster and the non-JBOD comparison is honest."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "40000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Single declared log dir, so LoadMonitor.hasBrokerWithMultipleLogDirs() is false and PR #26 skips intra-broker goal violation detection. The brokers really have four log dirs; this file only changes what Cruise Control is TOLD. 40000 MB keeps the broker's total DISK capacity equal to the JBOD file's 4x10000, so the inter-broker goals see the same cluster and the non-JBOD comparison is honest."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "40000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Single declared log dir, so LoadMonitor.hasBrokerWithMultipleLogDirs() is false and PR #26 skips intra-broker goal violation detection. The brokers really have four log dirs; this file only changes what Cruise Control is TOLD. 40000 MB keeps the broker's total DISK capacity equal to the JBOD file's 4x10000, so the inter-broker goals see the same cluster and the non-JBOD comparison is honest."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "40000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Single declared log dir, so LoadMonitor.hasBrokerWithMultipleLogDirs() is false and PR #26 skips intra-broker goal violation detection. The brokers really have four log dirs; this file only changes what Cruise Control is TOLD. 40000 MB keeps the broker's total DISK capacity equal to the JBOD file's 4x10000, so the inter-broker goals see the same cluster and the non-JBOD comparison is honest."
+    }
+  ]
+}

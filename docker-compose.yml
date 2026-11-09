@@ -1,0 +1,85 @@
+# Local JBOD Kafka cluster for manual testing of the IntraBrokerDiskIORateDistributionGoal PR.
+#
+# Three combined-mode KRaft nodes, FOUR log dirs each bind-mounted from this
+# directory so all the data is visible in the editor (and gitignored). How many of
+# them Kafka actually uses is decided by log.dirs in config/bN/server.properties,
+# which setup.sh renders from $NDISKS (3 normally, 4 for the "indivisible"
+# profile). A mounted dir that is not in log.dirs is simply left empty.
+#
+# Configuration is supplied as real property files mounted at /mnt/shared/config --
+# the image's launch script runs
+#   KafkaDockerWrapper setup --mounted-configs-dir /mnt/shared/config
+# which merges them over the defaults and formats storage using CLUSTER_ID.
+name: cclab
+
+networks:
+  cclab:
+    name: cclab
+
+x-kafka: &kafka
+  # Resource ceiling, added by ./limits.sh. A broker here moves 4.5 MB/s and is
+  # I/O bound, not CPU bound, so one core is plenty; the memory limit also makes
+  # the JVM pick a smaller default heap, since it sizes it from what it can see.
+  cpus: 0.6
+  mem_limit: 1000m
+  image: ${KAFKA_IMAGE:-apache/kafka:3.7.2}   # set in .env by ./kver.sh
+  # The image user is appuser(1000), but /opt/kafka/config must be writable and the
+  # bind-mounted log dirs are owned by the host user. Running as root sidesteps both,
+  # which is what the repo's own CCContainerizedKraftCluster does.
+  user: "0:0"
+  environment:
+    CLUSTER_ID: ${CLUSTER_ID:?run ./setup.sh first; it generates .env}
+    KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
+  networks: [cclab]
+  restart: "no"
+  stop_grace_period: 30s
+  # Kafka's rootLogger includes stdout, so everything in server.log is duplicated
+  # into Docker's json-file log -- which lives in Docker.raw and, uncapped, only
+  # ever grows (macOS never shrinks that file). 10m x 2 per container is plenty for
+  # debugging a broker that failed to start.
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "2" }
+
+services:
+  kafka1:
+    <<: *kafka
+    container_name: cclab-kafka1
+    hostname: kafka1
+    ports: ["19092:19092"]
+    volumes:
+      - ./config/b1:/mnt/shared/config
+      - ./b1/d1:/var/lib/kafka/d1
+      - ./b1/d2:/var/lib/kafka/d2
+      - ./b1/d3:/var/lib/kafka/d3
+      - ./b1/d4:/var/lib/kafka/d4
+      - ./b1/meta:/var/lib/kafka/meta
+      - ./libs/cruise-control-metrics-reporter.jar:/opt/kafka/libs/cruise-control-metrics-reporter.jar:ro
+
+  kafka2:
+    <<: *kafka
+    container_name: cclab-kafka2
+    hostname: kafka2
+    ports: ["19093:19093"]
+    volumes:
+      - ./config/b2:/mnt/shared/config
+      - ./b2/d1:/var/lib/kafka/d1
+      - ./b2/d2:/var/lib/kafka/d2
+      - ./b2/d3:/var/lib/kafka/d3
+      - ./b2/d4:/var/lib/kafka/d4
+      - ./b2/meta:/var/lib/kafka/meta
+      - ./libs/cruise-control-metrics-reporter.jar:/opt/kafka/libs/cruise-control-metrics-reporter.jar:ro
+
+  kafka3:
+    <<: *kafka
+    container_name: cclab-kafka3
+    hostname: kafka3
+    ports: ["19094:19094"]
+    volumes:
+      - ./config/b3:/mnt/shared/config
+      - ./b3/d1:/var/lib/kafka/d1
+      - ./b3/d2:/var/lib/kafka/d2
+      - ./b3/d3:/var/lib/kafka/d3
+      - ./b3/d4:/var/lib/kafka/d4
+      - ./b3/meta:/var/lib/kafka/meta
+      - ./libs/cruise-control-metrics-reporter.jar:/opt/kafka/libs/cruise-control-metrics-reporter.jar:ro

@@ -1,0 +1,68 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "250",
+          "/var/lib/kafka/d2": "250",
+          "/var/lib/kafka/d3": "250"
+        },
+        "CPU": {
+          "num.cores": "1"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #35 mini cluster: every log dir declared at its real tmpfs size (250 MB). DISK in MB."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "250",
+          "/var/lib/kafka/d2": "250",
+          "/var/lib/kafka/d3": "250"
+        },
+        "CPU": {
+          "num.cores": "1"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #35 mini cluster: every log dir declared at its real tmpfs size (250 MB). DISK in MB."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "250",
+          "/var/lib/kafka/d2": "250",
+          "/var/lib/kafka/d3": "250"
+        },
+        "CPU": {
+          "num.cores": "1"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #35 mini cluster: every log dir declared at its real tmpfs size (250 MB). DISK in MB."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "250",
+          "/var/lib/kafka/d2": "250",
+          "/var/lib/kafka/d3": "250"
+        },
+        "CPU": {
+          "num.cores": "1"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #35 mini cluster: every log dir declared at its real tmpfs size (250 MB). DISK in MB."
+    }
+  ]
+}

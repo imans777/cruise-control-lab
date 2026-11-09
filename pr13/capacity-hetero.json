@@ -1,0 +1,72 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "1250000",
+        "NW_OUT": "1250000"
+      },
+      "doc": "PR #13 hetero: brokers 1 and 2 (and the default) declared at 10 Gbps (1250000 KB/s), broker 3 at 1 Gbps (125000 KB/s), to check that the adjuster's step scales with each broker's capacity (5% of capacity, at least the configured step)."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "1250000",
+        "NW_OUT": "1250000"
+      },
+      "doc": "PR #13 hetero: brokers 1 and 2 (and the default) declared at 10 Gbps (1250000 KB/s), broker 3 at 1 Gbps (125000 KB/s), to check that the adjuster's step scales with each broker's capacity (5% of capacity, at least the configured step)."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "1250000",
+        "NW_OUT": "1250000"
+      },
+      "doc": "PR #13 hetero: brokers 1 and 2 (and the default) declared at 10 Gbps (1250000 KB/s), broker 3 at 1 Gbps (125000 KB/s), to check that the adjuster's step scales with each broker's capacity (5% of capacity, at least the configured step)."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "125000",
+        "NW_OUT": "125000"
+      },
+      "doc": "PR #13 hetero: brokers 1 and 2 (and the default) declared at 10 Gbps (1250000 KB/s), broker 3 at 1 Gbps (125000 KB/s), to check that the adjuster's step scales with each broker's capacity (5% of capacity, at least the configured step)."
+    }
+  ]
+}

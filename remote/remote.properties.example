@@ -1,0 +1,31 @@
+# Cruise Control against a real Kafka cluster, through ./remote.sh. The first start copies this file to
+# remote.properties; edit that copy. It is gitignored, so nothing about your cluster leaves this machine.
+# remote.sh appends it to the build's own config/cruisecontrol.properties (the last definition wins), then appends
+# the bootstrap.servers line it discovers. Paths are inside the container:
+#   /cc = the build (read-only)   /remote = this directory   /ui = $UI_DIST, if set (read-only)
+
+# --- Writes nothing to the cluster by itself -------------------------------------------------
+# No sample store: the load windows are rebuilt from __CruiseControlMetrics after each start (read with assign(): no
+# consumer group, no offset commits, no topic creation). Keep it so if another Cruise Control already runs against the
+# cluster -- a KafkaSampleStore here would write into the __KafkaCruiseControl*Samples topics that one owns.
+sample.store.class=com.linkedin.kafka.cruisecontrol.monitor.sampling.NoopSampleStore
+# No automatic executions (every per-anomaly-type self-healing switch defaults to this one).
+self.healing.enabled=false
+# A state of its own: a lab state file here would make the startup "recover" a lab execution on the real brokers.
+executor.state.file.path=/remote/state/executionState.json
+failed.brokers.file.path=/remote/state/failedBrokers.txt
+# Builds with persisted execution state (fork #15): never resume an interrupted execution by itself.
+resume.interrupted.execution.on.startup=false
+
+# --- Paths and port ---------------------------------------------------------------------------
+capacity.config.file=/remote/capacity.json
+cluster.configs.file=/cc/config/clusterConfigs.json
+broker.set.config.file=/cc/config/brokerSets.json
+webserver.ui.diskpath=/ui/
+webserver.http.port=9095
+
+# --- Your settings ----------------------------------------------------------------------------
+# Anything else goes here; ./remote.sh 4 then 1 applies an edit. For example:
+# intra.broker.goals=com.linkedin.kafka.cruisecontrol.analyzer.goals.IntraBrokerDiskCapacityGoal,com.linkedin.kafka.cruisecontrol.analyzer.goals.IntraBrokerDiskUsageDistributionGoal
+# intra.broker.disk.balance.threshold=1.4
+# num.concurrent.partition.movements.per.broker=1

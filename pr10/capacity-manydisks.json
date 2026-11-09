@@ -1,0 +1,152 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000",
+          "/var/lib/kafka/p5": "500",
+          "/var/lib/kafka/p6": "500",
+          "/var/lib/kafka/p7": "500",
+          "/var/lib/kafka/p8": "500",
+          "/var/lib/kafka/p9": "500",
+          "/var/lib/kafka/p10": "500",
+          "/var/lib/kafka/p11": "500",
+          "/var/lib/kafka/p12": "500",
+          "/var/lib/kafka/p13": "500",
+          "/var/lib/kafka/p14": "500",
+          "/var/lib/kafka/p15": "500",
+          "/var/lib/kafka/p16": "500",
+          "/var/lib/kafka/p17": "500",
+          "/var/lib/kafka/p18": "500",
+          "/var/lib/kafka/p19": "500",
+          "/var/lib/kafka/p20": "500",
+          "/var/lib/kafka/p21": "500",
+          "/var/lib/kafka/p22": "500",
+          "/var/lib/kafka/p23": "500",
+          "/var/lib/kafka/p24": "500"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #10 busy-loop amplifier. d1-d4 are the real log dirs; p5-p24 are DECLARED but do not exist on the brokers -- disks come only from the capacity file (Broker.java), so Cruise Control models them as alive, empty disks. Each is 500 MB, whose share of the band is smaller than the smallest replica, so nothing can ever be moved onto one: they exist purely to multiply the number of disks that cannot be balanced, which is what the busy loop charges 500 ms each for. Use with disk.balance.threshold=1.0 and dryrun=true only."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000",
+          "/var/lib/kafka/p5": "500",
+          "/var/lib/kafka/p6": "500",
+          "/var/lib/kafka/p7": "500",
+          "/var/lib/kafka/p8": "500",
+          "/var/lib/kafka/p9": "500",
+          "/var/lib/kafka/p10": "500",
+          "/var/lib/kafka/p11": "500",
+          "/var/lib/kafka/p12": "500",
+          "/var/lib/kafka/p13": "500",
+          "/var/lib/kafka/p14": "500",
+          "/var/lib/kafka/p15": "500",
+          "/var/lib/kafka/p16": "500",
+          "/var/lib/kafka/p17": "500",
+          "/var/lib/kafka/p18": "500",
+          "/var/lib/kafka/p19": "500",
+          "/var/lib/kafka/p20": "500",
+          "/var/lib/kafka/p21": "500",
+          "/var/lib/kafka/p22": "500",
+          "/var/lib/kafka/p23": "500",
+          "/var/lib/kafka/p24": "500"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #10 busy-loop amplifier. d1-d4 are the real log dirs; p5-p24 are DECLARED but do not exist on the brokers -- disks come only from the capacity file (Broker.java), so Cruise Control models them as alive, empty disks. Each is 500 MB, whose share of the band is smaller than the smallest replica, so nothing can ever be moved onto one: they exist purely to multiply the number of disks that cannot be balanced, which is what the busy loop charges 500 ms each for. Use with disk.balance.threshold=1.0 and dryrun=true only."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000",
+          "/var/lib/kafka/p5": "500",
+          "/var/lib/kafka/p6": "500",
+          "/var/lib/kafka/p7": "500",
+          "/var/lib/kafka/p8": "500",
+          "/var/lib/kafka/p9": "500",
+          "/var/lib/kafka/p10": "500",
+          "/var/lib/kafka/p11": "500",
+          "/var/lib/kafka/p12": "500",
+          "/var/lib/kafka/p13": "500",
+          "/var/lib/kafka/p14": "500",
+          "/var/lib/kafka/p15": "500",
+          "/var/lib/kafka/p16": "500",
+          "/var/lib/kafka/p17": "500",
+          "/var/lib/kafka/p18": "500",
+          "/var/lib/kafka/p19": "500",
+          "/var/lib/kafka/p20": "500",
+          "/var/lib/kafka/p21": "500",
+          "/var/lib/kafka/p22": "500",
+          "/var/lib/kafka/p23": "500",
+          "/var/lib/kafka/p24": "500"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #10 busy-loop amplifier. d1-d4 are the real log dirs; p5-p24 are DECLARED but do not exist on the brokers -- disks come only from the capacity file (Broker.java), so Cruise Control models them as alive, empty disks. Each is 500 MB, whose share of the band is smaller than the smallest replica, so nothing can ever be moved onto one: they exist purely to multiply the number of disks that cannot be balanced, which is what the busy loop charges 500 ms each for. Use with disk.balance.threshold=1.0 and dryrun=true only."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000",
+          "/var/lib/kafka/p5": "500",
+          "/var/lib/kafka/p6": "500",
+          "/var/lib/kafka/p7": "500",
+          "/var/lib/kafka/p8": "500",
+          "/var/lib/kafka/p9": "500",
+          "/var/lib/kafka/p10": "500",
+          "/var/lib/kafka/p11": "500",
+          "/var/lib/kafka/p12": "500",
+          "/var/lib/kafka/p13": "500",
+          "/var/lib/kafka/p14": "500",
+          "/var/lib/kafka/p15": "500",
+          "/var/lib/kafka/p16": "500",
+          "/var/lib/kafka/p17": "500",
+          "/var/lib/kafka/p18": "500",
+          "/var/lib/kafka/p19": "500",
+          "/var/lib/kafka/p20": "500",
+          "/var/lib/kafka/p21": "500",
+          "/var/lib/kafka/p22": "500",
+          "/var/lib/kafka/p23": "500",
+          "/var/lib/kafka/p24": "500"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #10 busy-loop amplifier. d1-d4 are the real log dirs; p5-p24 are DECLARED but do not exist on the brokers -- disks come only from the capacity file (Broker.java), so Cruise Control models them as alive, empty disks. Each is 500 MB, whose share of the band is smaller than the smallest replica, so nothing can ever be moved onto one: they exist purely to multiply the number of disks that cannot be balanced, which is what the busy loop charges 500 ms each for. Use with disk.balance.threshold=1.0 and dryrun=true only."
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Default for every broker in the lab; all three share the same log dirs. DISK is in MB, NW_IN/NW_OUT in KB/s. The DISK keys MUST be byte-identical to log.dirs as the broker reports them via describeLogDirs (container paths, no trailing slash), otherwise ClusterModel.createReplica throws 'Missing disk information for disk ... on broker ...'. CPU uses the num.cores form because SamplingUtils.skipBuildingPartitionMetricSample() silently drops every sample when a broker's core count is unknown; the form must be the same in every entry (numCoresConfigConsistencyChecker)."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 1, same as the -1 default. Listed explicitly because LoadMonitor.clusterCapacity() resolves capacity with allowCapacityEstimation=false and therefore never uses the -1 entry."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 2, same as the -1 default. Listed explicitly because LoadMonitor.clusterCapacity() resolves capacity with allowCapacityEstimation=false and therefore never uses the -1 entry."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "2200",
+          "/var/lib/kafka/d2": "600",
+          "/var/lib/kafka/d3": "600",
+          "/var/lib/kafka/d4": "600"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #8 scenario 'tight': broker 3's declared capacity is close to what it actually uses, so dropping a failed disk's capacity changes the arithmetic of IntraBrokerDiskCapacityGoal. Sized against the live layout (d1 1663, d2 393, d3 115, d4 51 MB): with all four disks alive every build passes (3200 >= 2221); with d1 failed the goal's own limit becomes 1440, which the broker's TOTAL load (2221, offline replicas included) exceeds and its ALIVE-disk load (558) does not. Brokers 1 and 2 stay at 10000 per disk as the control."
+    }
+  ]
+}

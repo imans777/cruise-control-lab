@@ -1,0 +1,69 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #13 x PR #9 cell: broker 3 declared at NW_IN 3500 KB/s (everything else as cc/capacity-jbod.json), so its inbound headroom at the default 0.8 target is ~2.5 MB/s while it holds no hot replica -- room for ~2 hot moves at 2 x their ~500 KB/s write rate. The moves of the scenario all land on broker 3."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      }
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      }
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "3500",
+        "NW_OUT": "200000"
+      }
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "11800",
+          "/var/lib/kafka/d2": "13200",
+          "/var/lib/kafka/d3": "7500",
+          "/var/lib/kafka/d4": "7500"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Unused default; kept because a missing broker is a hard failure. PR #10 swap scenario. The per-disk capacities are NOT the real disk sizes: they are chosen so that IntraBrokerDiskUsageDistributionGoal reaches a SUCCESSFUL swap, which the lab's own layout never does. The goal's band is defined on utilization/capacity (GoalUtils.diskUtilizationPercentage) while isChangeViolatingLimit compares MB against capacity*threshold - utilization, so the declared capacity sets each disk's headroom independently of its bytes. Every disk except the one holding `big` gets ~525 MB of headroom, which is inside the window where a big replica is too large to MOVE but a big<->hot SWAP still fits. Each broker's TOTAL stays 40000 MB; only the split changes. Regenerate with: python3 pr10/swapcapacity.py write pr10/capacity-swap.json (after ./stop-load.sh -- the window is sized from live replica sizes)."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "11800",
+          "/var/lib/kafka/d2": "13200",
+          "/var/lib/kafka/d3": "7500",
+          "/var/lib/kafka/d4": "7500"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 1. PR #10 swap scenario. The per-disk capacities are NOT the real disk sizes: they are chosen so that IntraBrokerDiskUsageDistributionGoal reaches a SUCCESSFUL swap, which the lab's own layout never does. The goal's band is defined on utilization/capacity (GoalUtils.diskUtilizationPercentage) while isChangeViolatingLimit compares MB against capacity*threshold - utilization, so the declared capacity sets each disk's headroom independently of its bytes. Every disk except the one holding `big` gets ~525 MB of headroom, which is inside the window where a big replica is too large to MOVE but a big<->hot SWAP still fits. Each broker's TOTAL stays 40000 MB; only the split changes. Regenerate with: python3 pr10/swapcapacity.py write pr10/capacity-swap.json (after ./stop-load.sh -- the window is sized from live replica sizes)."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "11800",
+          "/var/lib/kafka/d2": "13200",
+          "/var/lib/kafka/d3": "7500",
+          "/var/lib/kafka/d4": "7500"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 2. PR #10 swap scenario. The per-disk capacities are NOT the real disk sizes: they are chosen so that IntraBrokerDiskUsageDistributionGoal reaches a SUCCESSFUL swap, which the lab's own layout never does. The goal's band is defined on utilization/capacity (GoalUtils.diskUtilizationPercentage) while isChangeViolatingLimit compares MB against capacity*threshold - utilization, so the declared capacity sets each disk's headroom independently of its bytes. Every disk except the one holding `big` gets ~525 MB of headroom, which is inside the window where a big replica is too large to MOVE but a big<->hot SWAP still fits. Each broker's TOTAL stays 40000 MB; only the split changes. Regenerate with: python3 pr10/swapcapacity.py write pr10/capacity-swap.json (after ./stop-load.sh -- the window is sized from live replica sizes)."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "11900",
+          "/var/lib/kafka/d2": "13100",
+          "/var/lib/kafka/d3": "7500",
+          "/var/lib/kafka/d4": "7500"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 3. PR #10 swap scenario. The per-disk capacities are NOT the real disk sizes: they are chosen so that IntraBrokerDiskUsageDistributionGoal reaches a SUCCESSFUL swap, which the lab's own layout never does. The goal's band is defined on utilization/capacity (GoalUtils.diskUtilizationPercentage) while isChangeViolatingLimit compares MB against capacity*threshold - utilization, so the declared capacity sets each disk's headroom independently of its bytes. Every disk except the one holding `big` gets ~525 MB of headroom, which is inside the window where a big replica is too large to MOVE but a big<->hot SWAP still fits. Each broker's TOTAL stays 40000 MB; only the split changes. Regenerate with: python3 pr10/swapcapacity.py write pr10/capacity-swap.json (after ./stop-load.sh -- the window is sized from live replica sizes)."
+    }
+  ]
+}

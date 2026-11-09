@@ -1,0 +1,72 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Default for every broker in the lab; all three share the same log dirs. DISK is in MB, NW_IN/NW_OUT in KB/s. The DISK keys MUST be byte-identical to log.dirs as the broker reports them via describeLogDirs (container paths, no trailing slash), otherwise ClusterModel.createReplica throws 'Missing disk information for disk ... on broker ...'. CPU uses the num.cores form because SamplingUtils.skipBuildingPartitionMetricSample() silently drops every sample when a broker's core count is unknown; the form must be the same in every entry (numCoresConfigConsistencyChecker)."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 1, same as the -1 default. Listed explicitly because LoadMonitor.clusterCapacity() resolves capacity with allowCapacityEstimation=false and therefore never uses the -1 entry."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 2, same as the -1 default. Listed explicitly because LoadMonitor.clusterCapacity() resolves capacity with allowCapacityEstimation=false and therefore never uses the -1 entry."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "600"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 3, DELIBERATELY UNBALANCEABLE for PR #1 scenario 8. d4 is declared at 600 MB instead of 10000. The usage goal's band is avg*(1 +/- (thr-1)*0.9) where avg = the broker's TOTAL utilization / TOTAL declared capacity, and each disk must sit inside that band as a FRACTION of its own capacity -- so each disk's admissible size window is proportional to its declared capacity. Neither term of avg can be changed by an intra-broker move, so the windows are constants and feasibility is a packing question. At thr=1.4 on the START layout: avg = 2153/30600 = 7.04%, band [4.50%, 9.57%], so d4's window is [27.0, 57.4] MB. d4 holds ~24 MB of __consumer_offsets and idle replicas that topics.excluded.from.partition.movement pins there, which is BELOW the floor, and the smallest replica that could be moved in is a 65 MB hot one, which lands at ~89 MB, ABOVE the ceiling. No layout exists: pr1/bands.py proves it exhaustively. Brokers 1 and 2 keep four 10000 MB disks and stay feasible, so a rebalance scoped to them can still succeed. 600 MB also keeps IntraBrokerDiskCapacityGoal quiet (24 MB against 600*0.8 = 480), which matters: shrink d4 far enough to hold the hot replicas it has in the BALANCED layout and the capacity goal fails first, which is a different scenario."
+    }
+  ]
+}

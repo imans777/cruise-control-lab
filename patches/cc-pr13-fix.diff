@@ -1,0 +1,39 @@
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java
+index 5eb0fbd94ad946466579e59749f3012068f88aba..3f464b2c13c57e0ecd41964b72e25318bf254e82 100644
+--- a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java
+@@ -783,6 +783,8 @@ public class Executor {
+         long newFollowerThrottle;
+         String reason;
+         ValuesAndExtrapolations currentMetrics = currentMetricsByBrokerId.get(brokerId);
++        LOG.info("LABDIAG b{} metricCheck={} minIsr={} validWindow={} withinLimitPending", brokerId, canRunMetricsBasedCheck,
++                 brokersToDecreaseThrottle.contains(brokerId), hasValidCurrentWindowValues(currentMetrics));
+         if (brokersToDecreaseThrottle.contains(brokerId)) {
+           newLeaderThrottle = decreasedReplicationThrottle(leaderThrottle);
+           newFollowerThrottle = decreasedReplicationThrottle(followerThrottle);
+@@ -814,6 +816,10 @@ public class Executor {
+                                                                leaderBytesIn, replicationBytesIn);
+           reason = String.format("network headroom and the throttle needed by the write rate of moving partitions (leader: %d, "
+                                  + "follower: %d bytes/sec)", neededLeaderThrottle, neededFollowerThrottle);
++          LOG.info("LABDIAG b{} capIn={} capOut={} LBI={} LBO={} RBI={} RBO={} needL={} needF={} curL={} curF={} -> L={} F={}",
++                   brokerId, broker.capacityFor(Resource.NW_IN), broker.capacityFor(Resource.NW_OUT), leaderBytesIn, leaderBytesOut,
++                   replicationBytesIn, replicationBytesOut, neededLeaderThrottle, neededFollowerThrottle, leaderThrottle,
++                   followerThrottle, newLeaderThrottle, newFollowerThrottle);
+         }
+ 
+         if (newLeaderThrottle != leaderThrottle || newFollowerThrottle != followerThrottle) {
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/monitor/sampling/holder/HolderUtils.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/monitor/sampling/holder/HolderUtils.java
+index 746adf555d1e57a1f9095974004b0eef263f9a57..7ae92db0d5fe08002532ad374926dfb05ef8f448 100644
+--- a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/monitor/sampling/holder/HolderUtils.java
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/monitor/sampling/holder/HolderUtils.java
+@@ -21,8 +21,8 @@ final class HolderUtils {
+     METRIC_TYPES_TO_SUM.put(TOPIC_FETCH_REQUEST_RATE, ALL_TOPIC_FETCH_REQUEST_RATE);
+     METRIC_TYPES_TO_SUM.put(TOPIC_BYTES_IN, ALL_TOPIC_BYTES_IN);
+     METRIC_TYPES_TO_SUM.put(TOPIC_BYTES_OUT, ALL_TOPIC_BYTES_OUT);
+-    METRIC_TYPES_TO_SUM.put(TOPIC_REPLICATION_BYTES_IN, ALL_TOPIC_REPLICATION_BYTES_IN);
+-    METRIC_TYPES_TO_SUM.put(TOPIC_REPLICATION_BYTES_OUT, ALL_TOPIC_REPLICATION_BYTES_OUT);
++    // LAB ONLY: Kafka defines ReplicationBytesIn/OutPerSec for all topics only, never per topic, so summing the
++    // per-topic values overwrote the reported broker-level rates with 0. Keep the broker-level value instead.
+     METRIC_TYPES_TO_SUM.put(TOPIC_MESSAGES_IN_PER_SEC, ALL_TOPIC_MESSAGES_IN_PER_SEC);
+   }
+   private static final int BYTES_IN_KB = 1024;

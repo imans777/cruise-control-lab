@@ -1,0 +1,10 @@
+{
+  "brokerSets":[
+    {
+      "brokerSetId": "pinned",
+      "brokerIds": [2, 3],
+      "topicPattern": "lab-pr37-z",
+      "doc": "lab-pr37-z may only live on brokers 2 and 3; every other topic is unconstrained."
+    }
+  ]
+}

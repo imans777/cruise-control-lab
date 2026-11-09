@@ -1,0 +1,1424 @@
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/config/constants/ExecutorConfig.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/config/constants/ExecutorConfig.java
+index 3a29aa4888524dbe787838a21f861453b2445013..ecf1f951ec814af973085ef6236142c9e84047fa 100644
+--- a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/config/constants/ExecutorConfig.java
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/config/constants/ExecutorConfig.java
+@@ -11,6 +11,7 @@ import com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeLargeReplica
+ import com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeMinIsrWithOfflineReplicasStrategy;
+ import com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeOneAboveMinIsrWithOfflineReplicasStrategy;
+ import com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeSmallReplicaMovementStrategy;
++import com.linkedin.kafka.cruisecontrol.executor.strategy.ThrottleAwareRoundRobinBrokerReplicaMovementStrategy;
+ import java.util.StringJoiner;
+ import java.util.concurrent.TimeUnit;
+ import org.apache.kafka.common.config.ConfigDef;
+@@ -94,6 +95,17 @@ public final class ExecutorConfig {
+   public static final String DEFAULT_REPLICATION_THROTTLE_DOC = "The replication throttle applied to replicas being "
+       + "moved, in bytes per second.";
+ 
++  /**
++   * <code>replica.movement.throttle.write.rate.margin</code>
++   */
++  public static final String REPLICA_MOVEMENT_THROTTLE_WRITE_RATE_MARGIN_CONFIG = "replica.movement.throttle.write.rate.margin";
++  public static final double DEFAULT_REPLICA_MOVEMENT_THROTTLE_WRITE_RATE_MARGIN = 0.2;
++  public static final String REPLICA_MOVEMENT_THROTTLE_WRITE_RATE_MARGIN_DOC = "The fraction by which the write rates are "
++      + "increased when checking whether the replication throttle of the source and destination brokers can carry the write rate "
++      + "of a partition in addition to the write rates of the inter-broker replica movements in progress on them, i.e. a movement "
++      + "starts if (1 + margin) * (write rates in progress + write rate of the partition) <= throttle. Used by "
++      + ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.class.getSimpleName() + " if the execution has a replication throttle.";
++
+   /**
+    * <code>replica.movement.strategies</code>
+    */
+@@ -104,6 +116,7 @@ public final class ExecutorConfig {
+       .add(PrioritizeSmallReplicaMovementStrategy.class.getName())
+       .add(PrioritizeMinIsrWithOfflineReplicasStrategy.class.getName())
+       .add(PrioritizeOneAboveMinIsrWithOfflineReplicasStrategy.class.getName())
++      .add(ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.class.getName())
+       .add(BaseReplicaMovementStrategy.class.getName()).toString();
+   public static final String REPLICA_MOVEMENT_STRATEGIES_DOC = "A list of supported strategies used to determine execution"
+       + " order for generated partition movement tasks.";
+@@ -658,6 +671,12 @@ public final class ExecutorConfig {
+                             DEFAULT_DEFAULT_REPLICATION_THROTTLE,
+                             ConfigDef.Importance.MEDIUM,
+                             DEFAULT_REPLICATION_THROTTLE_DOC)
++                    .define(REPLICA_MOVEMENT_THROTTLE_WRITE_RATE_MARGIN_CONFIG,
++                            ConfigDef.Type.DOUBLE,
++                            DEFAULT_REPLICA_MOVEMENT_THROTTLE_WRITE_RATE_MARGIN,
++                            atLeast(0),
++                            ConfigDef.Importance.LOW,
++                            REPLICA_MOVEMENT_THROTTLE_WRITE_RATE_MARGIN_DOC)
+                     .define(REPLICA_MOVEMENT_STRATEGIES_CONFIG,
+                             ConfigDef.Type.LIST,
+                             DEFAULT_REPLICA_MOVEMENT_STRATEGIES,
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskManager.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskManager.java
+index 77b41c196a3f9b901986f50c02164a7ef9de8a1f..cf4c7f7cdc86e7437b2cbf02e4acd14668dd05da 100644
+--- a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskManager.java
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskManager.java
+@@ -72,11 +72,26 @@ public class ExecutionTaskManager {
+    * @return A list of execution tasks that move the replicas cross brokers.
+    */
+   public synchronized List<ExecutionTask> getInterBrokerReplicaMovementTasks() {
++    return getInterBrokerReplicaMovementTasks(null);
++  }
++
++  /**
++   * @param budget The replication throttle budget of brokers, or {@code null} to ignore the replication throttle.
++   * @return A list of execution tasks that move the replicas cross brokers.
++   */
++  synchronized List<ExecutionTask> getInterBrokerReplicaMovementTasks(ReplicationThrottleBudget budget) {
+     Map<Integer, Integer> brokersReadyForReplicaMovement = brokersReadyForReplicaMovement(_inProgressInterBrokerReplicaMovementsByBrokerId,
+                                                                                           ConcurrencyType.INTER_BROKER_REPLICA);
+     return _executionTaskPlanner.getInterBrokerReplicaMovementTasks(
+         brokersReadyForReplicaMovement, _inProgressPartitionsForInterBrokerMovement,
+-        _executionConcurrencyManager.maxClusterInterBrokerPartitionMovements());
++        _executionConcurrencyManager.maxClusterInterBrokerPartitionMovements(), budget);
++  }
++
++  /**
++   * @return {@code true} if brokers are picked in a round-robin manner for inter-broker replica movements, {@code false} otherwise.
++   */
++  synchronized boolean isRoundRobinBrokers() {
++    return _executionTaskPlanner.isRoundRobinBrokers();
+   }
+ 
+   /**
+@@ -263,6 +278,13 @@ public class ExecutionTaskManager {
+     return _executionTaskTracker.remainingInterBrokerDataToMoveInMB();
+   }
+ 
++  /**
++   * @return The number of remaining inter-broker replica movements by broker id, sorted by the number of movements in descending order.
++   */
++  public synchronized Map<Integer, Integer> numRemainingInterBrokerReplicaMovementsByBrokerId() {
++    return _executionTaskPlanner.numRemainingInterBrokerReplicaMovementsByBrokerId();
++  }
++
+   /**
+    * @return Number of finished inter broker partition movements.
+    */
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskPlanner.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskPlanner.java
+index e243b04b9eafd5734aeb8c1c9af70a6664eee05b..fdc1a1cc70ae881d3937e0fd5d8dd86fe5110e5e 100644
+--- a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskPlanner.java
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskPlanner.java
+@@ -11,6 +11,7 @@ import com.linkedin.kafka.cruisecontrol.executor.concurrency.ExecutionConcurrenc
+ import com.linkedin.kafka.cruisecontrol.executor.strategy.BaseReplicaMovementStrategy;
+ import com.linkedin.kafka.cruisecontrol.executor.strategy.ReplicaMovementStrategy;
+ import com.linkedin.kafka.cruisecontrol.executor.strategy.StrategyOptions;
++import com.linkedin.kafka.cruisecontrol.executor.strategy.ThrottleAwareRoundRobinBrokerReplicaMovementStrategy;
+ import com.linkedin.kafka.cruisecontrol.model.ReplicaPlacementInfo;
+ import java.util.ArrayList;
+ import java.util.Collection;
+@@ -19,6 +20,7 @@ import java.util.Comparator;
+ import java.util.HashMap;
+ import java.util.HashSet;
+ import java.util.Iterator;
++import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+@@ -63,12 +65,24 @@ import static org.apache.kafka.clients.admin.DescribeReplicaLogDirsResult.Replic
+  * The task is tracked both under source broker and destination broker's plan.
+  * Once a task is fulfilled, the task will be removed from both source broker and destination broker's execution plan.
+  * <p>
++ * If the replica movement strategy contains {@link ThrottleAwareRoundRobinBrokerReplicaMovementStrategy}, brokers are picked in a
++ * round-robin manner (i.e. brokers with fewer scheduled inter-broker replica movements first), and all brokers hosting a replica
++ * of the partition before or after the movement are considered to be involved in the corresponding inter-broker replica movement.
++ * Moreover, if the execution has a replication throttle, a movement is started only if the replication throttle of its source
++ * (i.e. the current leader of the partition) and destination brokers can carry the write rates of the movements in progress on
++ * them plus the write rate of this partition, increased by a margin (see {@link ReplicationThrottleBudget}), unless no movement
++ * is in progress on them. Hence, on a broker, cooler partitions fill the replication throttle first, and a hot partition that
++ * does not fit waits until the movements in progress on the broker drain, then starts alone.
++ * <p>
+  * This class is not thread safe.
+  */
+ public class ExecutionTaskPlanner {
+   private static final Logger LOG = LoggerFactory.getLogger(ExecutionTaskPlanner.class);
+   private Map<Integer, SortedSet<ExecutionTask>> _interPartMoveTasksByBrokerId;
+   private Comparator<Integer> _interPartMoveBrokerComparator;
++  private boolean _roundRobinBrokers;
++  private final Map<Integer, Integer> _numInterBrokerMovementsScheduledByBrokerId;
++  private final Set<TopicPartition> _partitionsExceedingReplicationThrottle;
+   private final Map<Integer, SortedSet<ExecutionTask>> _intraPartMoveTasksByBrokerId;
+   private final Set<ExecutionTask> _remainingInterBrokerReplicaMovements;
+   private final Set<ExecutionTask> _remainingIntraBrokerReplicaMovements;
+@@ -92,6 +106,9 @@ public class ExecutionTaskPlanner {
+   public ExecutionTaskPlanner(Admin adminClient, KafkaCruiseControlConfig config) {
+     _executionId = 0L;
+     _interPartMoveTasksByBrokerId = new HashMap<>();
++    _roundRobinBrokers = false;
++    _numInterBrokerMovementsScheduledByBrokerId = new HashMap<>();
++    _partitionsExceedingReplicationThrottle = new HashSet<>();
+     _intraPartMoveTasksByBrokerId = new HashMap<>();
+     _remainingInterBrokerReplicaMovements = new HashSet<>();
+     _remainingIntraBrokerReplicaMovements = new HashSet<>();
+@@ -205,6 +222,9 @@ public class ExecutionTaskPlanner {
+                                                                 ? _defaultReplicaMovementTaskStrategy
+                                                                 : replicaMovementStrategy.chainBaseReplicaMovementStrategyIfAbsent();
+     _interPartMoveTasksByBrokerId = chosenReplicaMovementTaskStrategy.applyStrategy(_remainingInterBrokerReplicaMovements, strategyOptions);
++    _roundRobinBrokers = ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.isEnabledIn(chosenReplicaMovementTaskStrategy);
++    _numInterBrokerMovementsScheduledByBrokerId.clear();
++    _partitionsExceedingReplicationThrottle.clear();
+     _interPartMoveBrokerComparator = brokerComparator(strategyOptions, chosenReplicaMovementTaskStrategy);
+   }
+ 
+@@ -279,6 +299,26 @@ public class ExecutionTaskPlanner {
+     return Collections.unmodifiableSet(_remainingInterBrokerReplicaMovements);
+   }
+ 
++  /**
++   * @return {@code true} if brokers are picked in a round-robin manner for inter-broker replica movements, {@code false} otherwise.
++   */
++  boolean isRoundRobinBrokers() {
++    return _roundRobinBrokers;
++  }
++
++  /**
++   * @return The number of remaining inter-broker replica movement tasks by broker id, sorted by the number of tasks in descending order.
++   * A task is counted under its source broker and each of its destination brokers.
++   */
++  public Map<Integer, Integer> numRemainingInterBrokerReplicaMovementsByBrokerId() {
++    Map<Integer, Integer> numTasksByBrokerId = new LinkedHashMap<>();
++    _interPartMoveTasksByBrokerId.entrySet().stream()
++                                 .filter(e -> !e.getValue().isEmpty())
++                                 .sorted((e1, e2) -> Integer.compare(e2.getValue().size(), e1.getValue().size()))
++                                 .forEach(e -> numTasksByBrokerId.put(e.getKey(), e.getValue().size()));
++    return numTasksByBrokerId;
++  }
++
+   /**
+    * @return The remaining intra-broker replica movement tasks.
+    */
+@@ -348,6 +388,25 @@ public class ExecutionTaskPlanner {
+   public List<ExecutionTask> getInterBrokerReplicaMovementTasks(Map<Integer, Integer> readyBrokers,
+                                                                 Set<TopicPartition> inProgressPartitions,
+                                                                 int maxInterBrokerPartitionMovements) {
++    return getInterBrokerReplicaMovementTasks(readyBrokers, inProgressPartitions, maxInterBrokerPartitionMovements, null);
++  }
++
++  /**
++   * Get a list of executable inter-broker replica movements that comply with the concurrency constraint, partitions in move
++   * constraint and, if brokers are picked in a round-robin manner, the replication throttle budget provided.
++   *
++   * @param readyBrokers The brokers that is ready to execute more movements.
++   * @param inProgressPartitions Topic partitions of replicas that are already in progress. This is needed because the
++   *                             controller does not allow updating the ongoing replica reassignment for a partition
++   *                             whose replica is being reassigned.
++   * @param maxInterBrokerPartitionMovements Maximum cap for number of partitions to move at any time
++   * @param budget The replication throttle budget of brokers, or {@code null} to ignore the replication throttle.
++   * @return A list of movements that is executable for the ready brokers.
++   */
++  List<ExecutionTask> getInterBrokerReplicaMovementTasks(Map<Integer, Integer> readyBrokers,
++                                                         Set<TopicPartition> inProgressPartitions,
++                                                         int maxInterBrokerPartitionMovements,
++                                                         ReplicationThrottleBudget budget) {
+     LOG.trace("Getting inter-broker replica movement tasks for brokers with concurrency {}", readyBrokers);
+     List<ExecutionTask> executableReplicaMovements = new ArrayList<>();
+     SortedSet<Integer> interPartMoveBrokerIds = new TreeSet<>(_interPartMoveBrokerComparator);
+@@ -393,33 +452,39 @@ public class ExecutionTaskPlanner {
+             maxPartitionMovesReached = true;
+             break;
+           }
+-          // Skip this proposal if either source broker or destination broker of this proposal has already
+-          // involved in this round.
++          // Skip this proposal if any broker involved in this proposal has already involved in this round.
+           int sourceBroker = task.proposal().oldLeader().brokerId();
+           Set<Integer> destinationBrokers = task.proposal().replicasToAdd().stream().mapToInt(ReplicaPlacementInfo::brokerId)
+                                                 .boxed().collect(Collectors.toSet());
+-          if (brokerInvolved.contains(sourceBroker)
+-              || KafkaCruiseControlUtils.containsAny(brokerInvolved, destinationBrokers)) {
++          Set<Integer> brokersInvolvedInTask = brokersInvolved(task);
++          if (KafkaCruiseControlUtils.containsAny(brokerInvolved, brokersInvolvedInTask)) {
+             continue;
+           }
+           TopicPartition tp = task.proposal().topicPartition();
+           // Check if the proposal is executable.
+           if (isExecutableProposal(task.proposal(), readyBrokers)
++              && (!_roundRobinBrokers || budget == null || budget.fits(task))
+               && !inProgressPartitions.contains(tp)
+               && !partitionsInvolved.contains(tp)) {
+             partitionsInvolved.add(tp);
+             executableReplicaMovements.add(task);
+             // Record the brokers as involved in this round and stop involving them again in this round.
+-            brokerInvolved.add(sourceBroker);
+-            brokerInvolved.addAll(destinationBrokers);
+-            // The first task of each involved broker might have changed.
+-            // Let's remove the brokers before the tasks change, then add them again later by comparing their new first tasks.
+-            interPartMoveBrokerIds.remove(sourceBroker);
+-            interPartMoveBrokerIds.removeAll(destinationBrokers);
++            brokerInvolved.addAll(brokersInvolvedInTask);
++            // The first task and the number of scheduled movements of each involved broker might have changed.
++            // Let's remove the brokers before these change, then add them again later by comparing their new state.
++            Set<Integer> brokersToReorder = brokersInvolvedInTask.stream().filter(_interPartMoveTasksByBrokerId::containsKey)
++                                                                 .collect(Collectors.toSet());
++            interPartMoveBrokerIds.removeAll(brokersToReorder);
+             // Remove the proposal from the execution plan.
+             removeInterBrokerReplicaActionForExecution(task);
+-            interPartMoveBrokerIds.add(sourceBroker);
+-            interPartMoveBrokerIds.addAll(destinationBrokers);
++            if (_roundRobinBrokers) {
++              brokersInvolvedInTask.forEach(broker -> _numInterBrokerMovementsScheduledByBrokerId.merge(broker, 1, Integer::sum));
++              if (budget != null) {
++                maybeWarnReplicationThrottleExceeded(task, budget);
++                budget.reserve(task);
++              }
++            }
++            interPartMoveBrokerIds.addAll(brokersToReorder);
+             // Decrement the slots for both source and destination brokers
+             readyBrokers.put(sourceBroker, readyBrokers.get(sourceBroker) - 1);
+             for (int broker : destinationBrokers) {
+@@ -471,6 +536,8 @@ public class ExecutionTaskPlanner {
+   public void clear() {
+     _intraPartMoveTasksByBrokerId.clear();
+     _interPartMoveTasksByBrokerId.clear();
++    _numInterBrokerMovementsScheduledByBrokerId.clear();
++    _partitionsExceedingReplicationThrottle.clear();
+     _remainingLeadershipMovements.clear();
+     _remainingInterBrokerReplicaMovements.clear();
+     _remainingIntraBrokerReplicaMovements.clear();
+@@ -495,6 +562,48 @@ public class ExecutionTaskPlanner {
+     return true;
+   }
+ 
++  /**
++   * Warn once per partition if the replication throttle cannot carry the write rate of the partition of the given task even if
++   * the task is the only one in progress on its brokers, i.e. the movement cannot catch up unless the throttle is raised.
++   *
++   * @param task Inter-broker replica movement task to start.
++   * @param budget The replication throttle budget of brokers.
++   */
++  private void maybeWarnReplicationThrottleExceeded(ExecutionTask task, ReplicationThrottleBudget budget) {
++    TopicPartition tp = task.proposal().topicPartition();
++    if (_partitionsExceedingReplicationThrottle.contains(tp)) {
++      return;
++    }
++    String exceededThrottles = budget.exceededThrottles(task);
++    if (!exceededThrottles.isEmpty()) {
++      _partitionsExceedingReplicationThrottle.add(tp);
++      LOG.warn("Starting the movement of partition {}, whose write rate of {} B/s exceeds the {} (with margin). The movement "
++               + "cannot catch up unless the replication throttle is raised.", tp, String.format("%.0f", budget.writeRate(task)),
++               exceededThrottles);
++    }
++  }
++
++  /**
++   * Get the brokers involved in the given inter-broker replica movement task.
++   * <ul>
++   *   <li>If brokers are picked in a round-robin manner: all brokers hosting a replica of the partition before or after the movement.</li>
++   *   <li>Otherwise: the source broker (i.e. old leader) and the destination brokers (i.e. brokers to add a replica to).</li>
++   * </ul>
++   * @param task Inter-broker replica movement task.
++   * @return The brokers involved in the given task.
++   */
++  private Set<Integer> brokersInvolved(ExecutionTask task) {
++    ExecutionProposal proposal = task.proposal();
++    Set<Integer> brokers = new HashSet<>();
++    brokers.add(proposal.oldLeader().brokerId());
++    proposal.replicasToAdd().forEach(r -> brokers.add(r.brokerId()));
++    if (_roundRobinBrokers) {
++      proposal.oldReplicas().forEach(r -> brokers.add(r.brokerId()));
++      proposal.newReplicas().forEach(r -> brokers.add(r.brokerId()));
++    }
++    return brokers;
++  }
++
+   private void removeInterBrokerReplicaActionForExecution(ExecutionTask task) {
+     int sourceBroker = task.proposal().oldLeader().brokerId();
+     _interPartMoveTasksByBrokerId.get(sourceBroker).remove(task);
+@@ -507,6 +616,8 @@ public class ExecutionTaskPlanner {
+   /**
+    * The comparing order:
+    * <ul>
++   *   <li>If brokers are picked in a round-robin manner, the number of inter-broker replica movements scheduled so far for each broker.
++   *   Prioritize broker with the smaller number</li>
+    *   <li>Priority of the first task of each broker</li>
+    *   <li>The task set size of each broker. Prioritize broker with the larger size</li>
+    *   <li>Broker ID integer. Prioritize broker with the smaller ID</li>
+@@ -531,6 +642,13 @@ public class ExecutionTaskPlanner {
+       if (taskSet2Size == 0) {
+         return PRIORITIZE_BROKER_1;
+       }
++      if (_roundRobinBrokers) {
++        int numScheduled1 = _numInterBrokerMovementsScheduledByBrokerId.getOrDefault(broker1, 0);
++        int numScheduled2 = _numInterBrokerMovementsScheduledByBrokerId.getOrDefault(broker2, 0);
++        if (numScheduled1 != numScheduled2) {
++          return Integer.compare(numScheduled1, numScheduled2);
++        }
++      }
+       int compareFirstTasks = taskComparator.compare(taskSet1.first(), taskSet2.first());
+       return compareFirstTasks != 0 ? compareFirstTasks
+                                     : taskSet1Size != taskSet2Size ? taskSet2Size - taskSet1Size
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java
+index 3efc16c2b92db94fc26e8bde521a9fea08d2d95f..c9f39d509422387b5faa7543d006de1fa0bb6b41 100644
+--- a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java
+@@ -164,6 +164,8 @@ public class Executor {
+   private final TopicMinIsrCache _topicMinIsrCache;
+   private final long _minExecutionProgressCheckIntervalMs;
+   private final long _slowTaskAlertingBackoffTimeMs;
++  private final double _replicaMovementThrottleWriteRateMargin;
++  private final long _metricSamplingIntervalMs;
+   private final KafkaCruiseControlConfig _config;
+   private final AtomicDouble _partitionMovementCountPerSec;
+   private final AtomicDouble _partitionMovementMbPerSec;
+@@ -252,6 +254,8 @@ public class Executor {
+     _removalHistoryRetentionTimeMs = config.getLong(ExecutorConfig.REMOVAL_HISTORY_RETENTION_TIME_MS_CONFIG);
+     _minExecutionProgressCheckIntervalMs = config.getLong(ExecutorConfig.MIN_EXECUTION_PROGRESS_CHECK_INTERVAL_MS_CONFIG);
+     _slowTaskAlertingBackoffTimeMs = config.getLong(ExecutorConfig.SLOW_TASK_ALERTING_BACKOFF_TIME_MS_CONFIG);
++    _replicaMovementThrottleWriteRateMargin = config.getDouble(ExecutorConfig.REPLICA_MOVEMENT_THROTTLE_WRITE_RATE_MARGIN_CONFIG);
++    _metricSamplingIntervalMs = config.getLong(MonitorConfig.METRIC_SAMPLING_INTERVAL_MS_CONFIG);
+     _concurrencyAdjusterEnabled = new ConcurrentHashMap<>(ConcurrencyType.cachedValues().size());
+     _concurrencyAdjusterEnabled.put(ConcurrencyType.INTER_BROKER_REPLICA,
+                                     config.getBoolean(ExecutorConfig.CONCURRENCY_ADJUSTER_INTER_BROKER_REPLICA_ENABLED_CONFIG));
+@@ -1787,6 +1791,7 @@ public class Executor {
+     private final Set<Integer> _recentlyDemotedBrokers;
+     private final Set<Integer> _recentlyRemovedBrokers;
+     private final Long _replicationThrottle;
++    private final PartitionWriteRateCache _partitionWriteRateCache;
+     private Throwable _executionException;
+     private final boolean _isTriggeredByUserRequest;
+     private long _lastSlowTaskReportingTimeMs;
+@@ -1803,6 +1808,8 @@ public class Executor {
+                               Long replicationThrottle,
+                               boolean isTriggeredByUserRequest) {
+       _loadMonitor = loadMonitor;
++      _partitionWriteRateCache = new PartitionWriteRateCache(_time, _metricSamplingIntervalMs,
++                                                             () -> _loadMonitor.currentPartitionMetricValues());
+       _demotedBrokers = demotedBrokers;
+       _removedBrokers = removedBrokers;
+       _executionException = null;
+@@ -2120,6 +2127,7 @@ public class Executor {
+     }
+ 
+     private void interBrokerMoveReplicas() throws InterruptedException, ExecutionException, TimeoutException {
++      _partitionWriteRateCache.reset();
+       Set<Integer> currentDeadBrokersWithReplicas = _loadMonitor.deadBrokersWithReplicas(MAX_METADATA_WAIT_MS);
+       ReplicationThrottleHelper throttleHelper;
+       if (_replicationThrottle == null && _replicationThrottleAdjusterEnabled) {
+@@ -2141,12 +2149,13 @@ public class Executor {
+       long totalDataToMoveInMB = _executionTaskManager.remainingInterBrokerDataToMoveInMB();
+       long startTime = System.currentTimeMillis();
+       LOG.info("User task {}: Starting {} inter-broker partition movements.", _uuid, numTotalPartitionMovements);
++      logInterBrokerReplicaMovementSkew(numTotalPartitionMovements);
+ 
+       int partitionsToMove = numTotalPartitionMovements;
+       // Exhaust all the pending partition movements.
+       while ((partitionsToMove > 0 || !inExecutionTasks().isEmpty()) && _stopSignal.get() == NO_STOP_EXECUTION) {
+         // Get tasks to execute.
+-        List<ExecutionTask> tasksToExecute = _executionTaskManager.getInterBrokerReplicaMovementTasks();
++        List<ExecutionTask> tasksToExecute = _executionTaskManager.getInterBrokerReplicaMovementTasks(replicationThrottleBudget());
+         LOG.info("User task {}: Executor will execute {} task(s)", _uuid, tasksToExecute.size());
+ 
+         AlterPartitionReassignmentsResult result = null;
+@@ -2265,6 +2274,52 @@ public class Executor {
+       }
+     }
+ 
++    /**
++     * Get the replication throttle budget of brokers based on the inter-broker replica movements in progress and the current
++     * write rate of partitions, which is used if the replica movement strategy contains
++     * ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.
++     *
++     * @return The replication throttle budget of brokers, or {@code null} if the execution has no replication throttle or does
++     * not pick brokers in a round-robin manner.
++     */
++    private ReplicationThrottleBudget replicationThrottleBudget() {
++      if (_replicationThrottle == null || !_executionTaskManager.isRoundRobinBrokers()) {
++        return null;
++      }
++      Cluster cluster = _metadataClient.cluster();
++      return new ReplicationThrottleBudget(_executionTaskManager.inExecutionTasks(Collections.singleton(INTER_BROKER_REPLICA_ACTION)),
++                                           _partitionWriteRateCache.writeRatesInBytesPerSec(), task -> currentLeader(cluster, task),
++                                           brokerId -> _replicationThrottle, brokerId -> _replicationThrottle,
++                                           _replicaMovementThrottleWriteRateMargin);
++    }
++
++    /**
++     * @param cluster The cluster metadata.
++     * @param task Inter-broker replica movement task.
++     * @return The current leader of the partition of the given task, or {@code null} if unknown.
++     */
++    private Integer currentLeader(Cluster cluster, ExecutionTask task) {
++      Node leader = cluster.leaderFor(task.proposal().topicPartition());
++      return leader != null ? leader.id() : null;
++    }
++
++    /**
++     * Log the number of inter-broker partition movements by broker and the share of the most involved broker, which indicates
++     * whether a single broker may become the bottleneck of the execution.
++     *
++     * @param numTotalPartitionMovements Total number of inter-broker partition movements.
++     */
++    private void logInterBrokerReplicaMovementSkew(int numTotalPartitionMovements) {
++      Map<Integer, Integer> numMovementsByBrokerId = _executionTaskManager.numRemainingInterBrokerReplicaMovementsByBrokerId();
++      if (numMovementsByBrokerId.isEmpty() || numTotalPartitionMovements == 0) {
++        return;
++      }
++      Map.Entry<Integer, Integer> mostInvolvedBroker = numMovementsByBrokerId.entrySet().iterator().next();
++      LOG.info("User task {}: Inter-broker partition movements by broker: {}. The most involved broker {} is involved in {} of {} "
++               + "movements ({}%).", _uuid, numMovementsByBrokerId, mostInvolvedBroker.getKey(), mostInvolvedBroker.getValue(),
++               numTotalPartitionMovements, String.format("%.1f", 100.0 * mostInvolvedBroker.getValue() / numTotalPartitionMovements));
++    }
++
+     /**
+      * Executes leadership movement tasks.
+      */
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/PartitionWriteRateCache.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/PartitionWriteRateCache.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..77f4bb6af43a71e279f80e1af17f50043a28c1e4
+--- /dev/null
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/PartitionWriteRateCache.java
+@@ -0,0 +1,96 @@
++/*
++ * Copyright 2026 LinkedIn Corp. Licensed under the BSD 2-Clause License (the "License"). See License in the project root for license information.
++ */
++
++package com.linkedin.kafka.cruisecontrol.executor;
++
++import com.linkedin.cruisecontrol.monitor.sampling.aggregator.Extrapolation;
++import com.linkedin.cruisecontrol.monitor.sampling.aggregator.MetricValues;
++import com.linkedin.cruisecontrol.monitor.sampling.aggregator.ValuesAndExtrapolations;
++import com.linkedin.kafka.cruisecontrol.monitor.metricdefinition.KafkaMetricDef;
++import com.linkedin.kafka.cruisecontrol.monitor.sampling.holder.PartitionEntity;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.Map;
++import java.util.function.Supplier;
++import org.apache.kafka.common.TopicPartition;
++import org.apache.kafka.common.utils.Time;
++
++/**
++ * The write rate of partitions (i.e. their leader bytes in rate), based on the metric values of the current window.
++ * <ul>
++ *   <li>The write rates are refreshed at most once per refresh interval, since new metric samples arrive at most once per
++ *   metric sampling interval.</li>
++ *   <li>A partition without a valid value in the current window (e.g. right after the window rolled and before its first
++ *   sample arrives) keeps its last known write rate. A partition without a last known write rate is omitted.</li>
++ * </ul>
++ * This class is not thread safe.
++ */
++class PartitionWriteRateCache {
++  private static final short LEADER_BYTES_IN_ID = KafkaMetricDef.commonMetricDefId(KafkaMetricDef.LEADER_BYTES_IN);
++  private static final double BYTES_PER_KB = 1024.0;
++  private final Time _time;
++  private final long _refreshIntervalMs;
++  private final Supplier<Map<PartitionEntity, ValuesAndExtrapolations>> _currentMetricValues;
++  private final Map<TopicPartition, Double> _lastKnownWriteRateByPartition;
++  private Map<TopicPartition, Double> _writeRateByPartition;
++  private long _lastRefreshMs;
++
++  /**
++   * @param time The time.
++   * @param refreshIntervalMs The minimum interval in milliseconds between two refreshes of the write rates.
++   * @param currentMetricValues The supplier of the metric values of partitions in the current window.
++   */
++  PartitionWriteRateCache(Time time, long refreshIntervalMs, Supplier<Map<PartitionEntity, ValuesAndExtrapolations>> currentMetricValues) {
++    _time = time;
++    _refreshIntervalMs = refreshIntervalMs;
++    _currentMetricValues = currentMetricValues;
++    _lastKnownWriteRateByPartition = new HashMap<>();
++    reset();
++  }
++
++  /**
++   * @return The write rate of partitions in bytes per second, refreshed if the refresh interval passed since the last refresh.
++   */
++  Map<TopicPartition, Double> writeRatesInBytesPerSec() {
++    long nowMs = _time.milliseconds();
++    if (_writeRateByPartition == null || nowMs - _lastRefreshMs >= _refreshIntervalMs) {
++      _writeRateByPartition = Collections.unmodifiableMap(updateLastKnown(_currentMetricValues.get(), _lastKnownWriteRateByPartition));
++      _lastRefreshMs = nowMs;
++    }
++    return _writeRateByPartition;
++  }
++
++  /**
++   * Forget the cached and last known write rates, e.g. at the start of an execution.
++   */
++  void reset() {
++    _lastKnownWriteRateByPartition.clear();
++    _writeRateByPartition = null;
++    _lastRefreshMs = -1L;
++  }
++
++  /**
++   * Update the last known write rates with the valid values in the current window. A value is valid unless the current window
++   * has no valid extrapolation, i.e. no sample.
++   *
++   * @param currentMetricValues The metric values of partitions in the current window, whose leader bytes in rate is in KB/s.
++   * @param lastKnownWriteRateByPartition The last known write rate of partitions in bytes per second, which is updated.
++   * @return A copy of the updated last known write rate of partitions in bytes per second.
++   */
++  static Map<TopicPartition, Double> updateLastKnown(Map<PartitionEntity, ValuesAndExtrapolations> currentMetricValues,
++                                                     Map<TopicPartition, Double> lastKnownWriteRateByPartition) {
++    for (Map.Entry<PartitionEntity, ValuesAndExtrapolations> entry : currentMetricValues.entrySet()) {
++      ValuesAndExtrapolations valuesAndExtrapolations = entry.getValue();
++      Map<Integer, Extrapolation> extrapolations = valuesAndExtrapolations.extrapolations();
++      if (extrapolations != null && extrapolations.get(0) == Extrapolation.NO_VALID_EXTRAPOLATION) {
++        continue;
++      }
++      MetricValues leaderBytesIn = valuesAndExtrapolations.metricValues().valuesFor(LEADER_BYTES_IN_ID);
++      if (leaderBytesIn != null) {
++        lastKnownWriteRateByPartition.put(entry.getKey().tp(), leaderBytesIn.latest() * BYTES_PER_KB);
++      }
++    }
++    return new HashMap<>(lastKnownWriteRateByPartition);
++  }
++}
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ReplicationThrottleBudget.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ReplicationThrottleBudget.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..118be8913f4a98dfabc7d721dbd09c2ac9d6544d
+--- /dev/null
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/ReplicationThrottleBudget.java
+@@ -0,0 +1,195 @@
++/*
++ * Copyright 2026 LinkedIn Corp. Licensed under the BSD 2-Clause License (the "License"). See License in the project root for license information.
++ */
++
++package com.linkedin.kafka.cruisecontrol.executor;
++
++import com.linkedin.kafka.cruisecontrol.model.ReplicaPlacementInfo;
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.StringJoiner;
++import java.util.function.Function;
++import org.apache.kafka.common.TopicPartition;
++
++import static com.linkedin.kafka.cruisecontrol.executor.ExecutionTask.TaskType.INTER_BROKER_REPLICA_ACTION;
++
++/**
++ * The replication throttle budget of brokers for inter-broker replica movements.
++ * <p>
++ * The replication throttle of a broker is shared by all throttled replica movements in progress on that broker: the leader
++ * throttle by the movements whose leader (i.e. source) is the broker, the follower throttle by the movements that add a replica
++ * to the broker. A movement does not finish if the throttle cannot carry the write rates of the partitions moving through
++ * the broker. This class tracks the write rate (in bytes per second) of the movements on each side of each broker:
++ * <ul>
++ *   <li>Leader side of the source broker (i.e. the current leader of the partition): the write rate of the partition times the
++ *   number of brokers fetching the partition from it.</li>
++ *   <li>Follower side of each broker fetching the partition, i.e. each broker to add a replica to, except the source broker:
++ *   the write rate of the partition.</li>
++ * </ul>
++ * A partition without a known write rate is considered to have a write rate of 0.
++ * <p>
++ * This class is not thread safe.
++ */
++class ReplicationThrottleBudget {
++  private final Map<TopicPartition, Double> _writeRateByPartition;
++  private final Function<ExecutionTask, Integer> _currentLeaderByTask;
++  private final Function<Integer, Long> _leaderThrottleByBrokerId;
++  private final Function<Integer, Long> _followerThrottleByBrokerId;
++  private final double _margin;
++  private final Map<Integer, Double> _leaderUsageByBrokerId;
++  private final Map<Integer, Double> _followerUsageByBrokerId;
++
++  /**
++   * @param inProgressTasks The inter-broker replica movement tasks in progress. Tasks of other types or states are ignored.
++   * @param writeRateByPartition The write rate of partitions in bytes per second.
++   * @param currentLeaderByTask The current leader of the partition of a task, which the brokers to add a replica to fetch the
++   *                            partition from, or {@code null} if unknown, in which case its old leader is used.
++   * @param leaderThrottleByBrokerId The leader replication throttle of a broker in bytes per second, {@code null} for no throttle.
++   * @param followerThrottleByBrokerId The follower replication throttle of a broker in bytes per second, {@code null} for no throttle.
++   * @param margin The fraction by which the write rates on a broker side are increased to leave a margin to the throttle.
++   */
++  ReplicationThrottleBudget(Collection<ExecutionTask> inProgressTasks,
++                            Map<TopicPartition, Double> writeRateByPartition,
++                            Function<ExecutionTask, Integer> currentLeaderByTask,
++                            Function<Integer, Long> leaderThrottleByBrokerId,
++                            Function<Integer, Long> followerThrottleByBrokerId,
++                            double margin) {
++    _writeRateByPartition = writeRateByPartition;
++    _currentLeaderByTask = currentLeaderByTask;
++    _leaderThrottleByBrokerId = leaderThrottleByBrokerId;
++    _followerThrottleByBrokerId = followerThrottleByBrokerId;
++    _margin = margin;
++    _leaderUsageByBrokerId = new HashMap<>();
++    _followerUsageByBrokerId = new HashMap<>();
++    for (ExecutionTask task : inProgressTasks) {
++      if (task.type() == INTER_BROKER_REPLICA_ACTION && task.state() == ExecutionTaskState.IN_PROGRESS) {
++        reserve(task);
++      }
++    }
++  }
++
++  /**
++   * A task fits if, on each side of each broker it involves, either the throttle can carry the write rate in use plus the write
++   * rate of the task, both increased by the margin, or no write rate is in use. The latter lets a partition with a write rate
++   * higher than the throttle start alone rather than wait forever.
++   *
++   * @param task Inter-broker replica movement task.
++   * @return {@code true} if the given task fits in the replication throttle budget, {@code false} otherwise.
++   */
++  boolean fits(ExecutionTask task) {
++    double writeRate = writeRate(task);
++    int sourceBroker = sourceBroker(task);
++    List<Integer> fetchingBrokers = fetchingBrokers(task, sourceBroker);
++    if (fetchingBrokers.isEmpty()) {
++      return true;
++    }
++    if (!fitsOnBrokerSide(_leaderUsageByBrokerId, _leaderThrottleByBrokerId, sourceBroker, writeRate * fetchingBrokers.size())) {
++      return false;
++    }
++    for (int fetchingBroker : fetchingBrokers) {
++      if (!fitsOnBrokerSide(_followerUsageByBrokerId, _followerThrottleByBrokerId, fetchingBroker, writeRate)) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  /**
++   * @param task Inter-broker replica movement task.
++   * @return {@code true} if the throttle of a broker side involved in the given task cannot carry the write rate of the task
++   * increased by the margin even if nothing else is in use, i.e. the movement cannot catch up, {@code false} otherwise.
++   */
++  boolean exceedsThrottle(ExecutionTask task) {
++    return !exceededThrottles(task).isEmpty();
++  }
++
++  /**
++   * @param task Inter-broker replica movement task.
++   * @return A description of the throttles that cannot carry the write rate of the given task increased by the margin even if
++   * nothing else is in use, or an empty string if there is no such throttle.
++   */
++  String exceededThrottles(ExecutionTask task) {
++    double writeRate = writeRate(task);
++    int sourceBroker = sourceBroker(task);
++    List<Integer> fetchingBrokers = fetchingBrokers(task, sourceBroker);
++    StringJoiner exceeded = new StringJoiner(", ");
++    if (!fetchingBrokers.isEmpty() && exceeds(_leaderThrottleByBrokerId.apply(sourceBroker), writeRate * fetchingBrokers.size())) {
++      exceeded.add(String.format("leader throttle %d B/s of broker %d", _leaderThrottleByBrokerId.apply(sourceBroker), sourceBroker));
++    }
++    for (int fetchingBroker : fetchingBrokers) {
++      if (exceeds(_followerThrottleByBrokerId.apply(fetchingBroker), writeRate)) {
++        exceeded.add(String.format("follower throttle %d B/s of broker %d", _followerThrottleByBrokerId.apply(fetchingBroker),
++                                   fetchingBroker));
++      }
++    }
++    return exceeded.toString();
++  }
++
++  /**
++   * Reserve the write rate of the given task, so that it is considered to be in use by {@link #fits(ExecutionTask)}.
++   *
++   * @param task Inter-broker replica movement task.
++   */
++  void reserve(ExecutionTask task) {
++    double writeRate = writeRate(task);
++    int sourceBroker = sourceBroker(task);
++    List<Integer> fetchingBrokers = fetchingBrokers(task, sourceBroker);
++    if (fetchingBrokers.isEmpty()) {
++      return;
++    }
++    _leaderUsageByBrokerId.merge(sourceBroker, writeRate * fetchingBrokers.size(), Double::sum);
++    for (int fetchingBroker : fetchingBrokers) {
++      _followerUsageByBrokerId.merge(fetchingBroker, writeRate, Double::sum);
++    }
++  }
++
++  /**
++   * @param task Inter-broker replica movement task.
++   * @return The write rate of the partition of the given task in bytes per second, 0 if unknown.
++   */
++  double writeRate(ExecutionTask task) {
++    return _writeRateByPartition.getOrDefault(task.proposal().topicPartition(), 0.0);
++  }
++
++  /**
++   * @param task Inter-broker replica movement task.
++   * @return The current leader of the partition of the given task if known, its old leader otherwise.
++   */
++  private int sourceBroker(ExecutionTask task) {
++    Integer currentLeader = _currentLeaderByTask.apply(task);
++    return currentLeader != null ? currentLeader : task.proposal().oldLeader().brokerId();
++  }
++
++  /**
++   * @param task Inter-broker replica movement task.
++   * @param sourceBroker The broker that the brokers to add a replica to fetch the partition from.
++   * @return The brokers to add a replica to, except the source broker, which does not fetch the partition.
++   */
++  private static List<Integer> fetchingBrokers(ExecutionTask task, int sourceBroker) {
++    List<Integer> fetchingBrokers = new ArrayList<>(task.proposal().replicasToAdd().size());
++    for (ReplicaPlacementInfo replicaToAdd : task.proposal().replicasToAdd()) {
++      if (replicaToAdd.brokerId() != sourceBroker) {
++        fetchingBrokers.add(replicaToAdd.brokerId());
++      }
++    }
++    return fetchingBrokers;
++  }
++
++  private boolean fitsOnBrokerSide(Map<Integer, Double> usageByBrokerId,
++                                   Function<Integer, Long> throttleByBrokerId,
++                                   int brokerId,
++                                   double need) {
++    double usage = usageByBrokerId.getOrDefault(brokerId, 0.0);
++    if (usage <= 0.0) {
++      return true;
++    }
++    return !exceeds(throttleByBrokerId.apply(brokerId), usage + need);
++  }
++
++  private boolean exceeds(Long throttle, double writeRate) {
++    return throttle != null && (1 + _margin) * writeRate > throttle;
++  }
++}
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/strategy/ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/strategy/ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f917afcb5fe1454991e30a750661878a53a127a
+--- /dev/null
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/strategy/ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.java
+@@ -0,0 +1,61 @@
++/*
++ * Copyright 2026 LinkedIn Corp. Licensed under the BSD 2-Clause License (the "License"). See License in the project root for license information.
++ */
++
++package com.linkedin.kafka.cruisecontrol.executor.strategy;
++
++import com.linkedin.kafka.cruisecontrol.executor.ExecutionTask;
++import java.util.Arrays;
++import java.util.Comparator;
++import org.apache.kafka.common.Cluster;
++
++/**
++ * The strategy, which spreads inter-broker replica movements across brokers in a round-robin manner, within the replication
++ * throttle of each broker, to avoid a single broker becoming the bottleneck of an execution.
++ * <p>
++ * When this strategy is part of the (possibly chained) replica movement strategy of an execution, the executor:
++ * <ul>
++ *   <li>Picks brokers in round-robin order, i.e. the broker with the fewest replica movements scheduled so far in the
++ *   execution is picked first, so that a broker gets another movement only after the other brokers had their turn.</li>
++ *   <li>Treats every broker hosting a replica of the partition, before or after the movement, as involved in the movement
++ *   when choosing movements to start together. Hence, a broker that is not the leader or a destination of a movement
++ *   (e.g. a follower whose replica is being removed) is not picked for another movement in the same round.</li>
++ *   <li>If the execution has a replication throttle, starts a movement only if the replication throttle of its source (i.e. the
++ *   current leader of the partition) and destination brokers can carry the write rates of the movements in progress on them
++ *   plus the write rate of the partition, all increased by {@code replica.movement.throttle.write.rate.margin}, unless no
++ *   movement is in progress on them. Hence, cooler partitions fill the replication throttle of a broker first, leaving a share
++ *   of it to catch up, and a partition with a write rate higher than the throttle starts alone rather than wait forever.
++ *   Otherwise, movements whose combined write rate exceeds the throttle never catch up. The write rate of a partition is its
++ *   leader bytes in rate in the current metrics window, or its last known rate if the window has no sample yet.</li>
++ * </ul>
++ * This strategy does not change the order of tasks within a broker, which is determined by the other chained strategies.
++ */
++public class ThrottleAwareRoundRobinBrokerReplicaMovementStrategy extends AbstractReplicaMovementStrategy {
++
++  @Override
++  public Comparator<ExecutionTask> taskComparator(StrategyOptions strategyOptions) {
++    return (task1, task2) -> PRIORITIZE_NONE;
++  }
++
++  @Override
++  public Comparator<ExecutionTask> taskComparator(Cluster cluster) {
++    return taskComparator(new StrategyOptions.Builder(cluster).build());
++  }
++
++  /**
++   * Get the name of this strategy. Name of a strategy provides an identification for the strategy in human readable format.
++   */
++  @Override
++  public String name() {
++    return ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.class.getSimpleName();
++  }
++
++  /**
++   * @param strategy The (possibly chained) replica movement strategy to check.
++   * @return {@code true} if the given strategy is or contains {@link ThrottleAwareRoundRobinBrokerReplicaMovementStrategy}, {@code false} otherwise.
++   */
++  public static boolean isEnabledIn(ReplicaMovementStrategy strategy) {
++    return strategy != null && Arrays.asList(strategy.name().split(","))
++                                     .contains(ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.class.getSimpleName());
++  }
++}
+diff --git a/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskPlannerTest.java b/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskPlannerTest.java
+index be64a9e5b77b7271bc4b1837a6b3c16464899cec..dad9a035147ada7a017360f7d439c88e13ca5d48 100644
+--- a/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskPlannerTest.java
++++ b/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/executor/ExecutionTaskPlannerTest.java
+@@ -15,7 +15,9 @@ import com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeLargeReplica
+ import com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeMinIsrWithOfflineReplicasStrategy;
+ import com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeOneAboveMinIsrWithOfflineReplicasStrategy;
+ import com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeSmallReplicaMovementStrategy;
++import com.linkedin.kafka.cruisecontrol.executor.strategy.ReplicaMovementStrategy;
+ import com.linkedin.kafka.cruisecontrol.executor.strategy.StrategyOptions;
++import com.linkedin.kafka.cruisecontrol.executor.strategy.ThrottleAwareRoundRobinBrokerReplicaMovementStrategy;
+ import com.linkedin.kafka.cruisecontrol.model.ReplicaPlacementInfo;
+ import java.lang.reflect.Constructor;
+ import java.lang.reflect.InvocationTargetException;
+@@ -42,6 +44,8 @@ import org.junit.Test;
+ import static org.apache.kafka.common.KafkaFuture.completedFuture;
+ import static org.easymock.EasyMock.anyObject;
+ import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
+ import static com.linkedin.kafka.cruisecontrol.common.TestConstants.TOPIC1;
+ import static com.linkedin.kafka.cruisecontrol.common.TestConstants.TOPIC2;
+ import static com.linkedin.kafka.cruisecontrol.common.TestConstants.TOPIC3;
+@@ -51,6 +55,7 @@ import static org.apache.kafka.clients.admin.DescribeReplicaLogDirsResult.Replic
+  * Unit test class for execution task planner
+  */
+ public class ExecutionTaskPlannerTest {
++  private static final long BYTES_PER_MB = 1024L * 1024L;
+   private static final int MAX_BROKER_CONCURRENCY = ExecutorConfig.DEFAULT_MAX_NUM_CLUSTER_MOVEMENTS_CONFIG - 1;
+   private static final int MIN_BROKER_CONCURRENCY = 1;
+   private final ReplicaPlacementInfo _r0 = new ReplicaPlacementInfo(0);
+@@ -412,6 +417,155 @@ public class ExecutionTaskPlannerTest {
+     assertEquals("Fourth task", _partitionMovement1, partitionMovementTasks.get(3).proposal());
+   }
+ 
++  @Test
++  public void testThrottleAwareRoundRobinBrokerStrategyRotatesBrokers() {
++    // Broker 0 is the leader of both p0 and p1, which have smaller execution ids than p2.
++    ExecutionProposal p0 = new ExecutionProposal(new TopicPartition(TOPIC1, 0), 10, _r0, List.of(_r0, _r1), List.of(_r0, _r2));
++    ExecutionProposal p1 = new ExecutionProposal(new TopicPartition(TOPIC1, 1), 10, _r0, List.of(_r0, _r1), List.of(_r0, _r2));
++    ExecutionProposal p2 = new ExecutionProposal(new TopicPartition(TOPIC1, 2), 10, _r3, List.of(_r3, _r4), List.of(_r3, _r5));
++    List<ExecutionProposal> proposals = List.of(p0, p1, p2);
++    StrategyOptions strategyOptions = strategyOptionsFor(proposals);
++
++    // The base strategy keeps picking broker 0 as long as it has the task with the highest priority.
++    ExecutionTaskPlanner basePlanner =
++        new ExecutionTaskPlanner(null, new KafkaCruiseControlConfig(KafkaCruiseControlUnitTestUtils.getKafkaCruiseControlProperties()));
++    basePlanner.addExecutionProposals(proposals, strategyOptions, null);
++    // Brokers 0 and 2 are involved in two movements each, brokers 3 and 5 in one movement each.
++    Map<Integer, Integer> numMovementsByBrokerId = basePlanner.numRemainingInterBrokerReplicaMovementsByBrokerId();
++    assertEquals(Map.of(0, 2, 2, 2, 3, 1, 5, 1), numMovementsByBrokerId);
++    assertEquals(List.of(2, 2, 1, 1), new ArrayList<>(numMovementsByBrokerId.values()));
++    assertEquals(List.of(p0, p1, p2), getInterBrokerReplicaMovementsOneByOne(basePlanner, proposals.size()));
++    assertTrue(basePlanner.numRemainingInterBrokerReplicaMovementsByBrokerId().isEmpty());
++
++    // The throttle-aware round-robin broker strategy picks broker 0 again only after the other brokers had their turn.
++    Properties roundRobinProps = KafkaCruiseControlUnitTestUtils.getKafkaCruiseControlProperties();
++    roundRobinProps.setProperty(ExecutorConfig.DEFAULT_REPLICA_MOVEMENT_STRATEGIES_CONFIG,
++                                ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.class.getName());
++    ExecutionTaskPlanner roundRobinPlanner = new ExecutionTaskPlanner(null, new KafkaCruiseControlConfig(roundRobinProps));
++    roundRobinPlanner.addExecutionProposals(proposals, strategyOptions, null);
++    assertEquals(List.of(p0, p2, p1), getInterBrokerReplicaMovementsOneByOne(roundRobinPlanner, proposals.size()));
++  }
++
++  @Test
++  public void testThrottleAwareRoundRobinBrokerStrategyConsidersAllReplicasInvolved() {
++    // Broker 1 is a follower of p0 (whose replica is being removed) and the leader of p1.
++    ExecutionProposal p0 = new ExecutionProposal(new TopicPartition(TOPIC1, 0), 10, _r0, List.of(_r0, _r1), List.of(_r0, _r2));
++    ExecutionProposal p1 = new ExecutionProposal(new TopicPartition(TOPIC1, 1), 10, _r1, List.of(_r1, _r3), List.of(_r1, _r4));
++    ExecutionProposal p2 = new ExecutionProposal(new TopicPartition(TOPIC1, 2), 10, _r5, List.of(_r5, new ReplicaPlacementInfo(6)),
++                                                 List.of(_r5, new ReplicaPlacementInfo(7)));
++    List<ExecutionProposal> proposals = List.of(p0, p1, p2);
++    StrategyOptions strategyOptions = strategyOptionsFor(proposals);
++    int maxInterBrokerPartitionMovements = 2;
++
++    // The base strategy only considers the leader and destination brokers as involved, so p0 and p1 are picked together.
++    ExecutionTaskPlanner basePlanner =
++        new ExecutionTaskPlanner(null, new KafkaCruiseControlConfig(KafkaCruiseControlUnitTestUtils.getKafkaCruiseControlProperties()));
++    basePlanner.addExecutionProposals(proposals, strategyOptions, null);
++    List<ExecutionTask> tasks = basePlanner.getInterBrokerReplicaMovementTasks(readyBrokers(), Collections.emptySet(),
++                                                                               maxInterBrokerPartitionMovements);
++    assertEquals(List.of(p0, p1), proposalsOf(tasks));
++
++    // The throttle-aware round-robin broker strategy considers broker 1 as involved in p0, so p2 is picked together with p0.
++    ExecutionTaskPlanner roundRobinPlanner =
++        new ExecutionTaskPlanner(null, new KafkaCruiseControlConfig(KafkaCruiseControlUnitTestUtils.getKafkaCruiseControlProperties()));
++    roundRobinPlanner.addExecutionProposals(proposals, strategyOptions, new ThrottleAwareRoundRobinBrokerReplicaMovementStrategy());
++    tasks = roundRobinPlanner.getInterBrokerReplicaMovementTasks(readyBrokers(), Collections.emptySet(), maxInterBrokerPartitionMovements);
++    assertEquals(List.of(p0, p2), proposalsOf(tasks));
++  }
++
++  @Test
++  public void testDynamicConfigThrottleAwareRoundRobinBrokerStrategy() {
++    ExecutionProposal p0 = new ExecutionProposal(new TopicPartition(TOPIC1, 0), 10, _r0, List.of(_r0, _r1), List.of(_r0, _r2));
++    ExecutionProposal p1 = new ExecutionProposal(new TopicPartition(TOPIC1, 1), 10, _r0, List.of(_r0, _r1), List.of(_r0, _r2));
++    ExecutionProposal p2 = new ExecutionProposal(new TopicPartition(TOPIC1, 2), 10, _r3, List.of(_r3, _r4), List.of(_r3, _r5));
++    List<ExecutionProposal> proposals = List.of(p0, p1, p2);
++    StrategyOptions strategyOptions = strategyOptionsFor(proposals);
++    ExecutionTaskPlanner planner =
++        new ExecutionTaskPlanner(null, new KafkaCruiseControlConfig(KafkaCruiseControlUnitTestUtils.getKafkaCruiseControlProperties()));
++
++    // Throttle-aware round-robin broker strategy chained after another strategy.
++    ReplicaMovementStrategy chainedStrategy =
++        new PrioritizeLargeReplicaMovementStrategy().chain(new ThrottleAwareRoundRobinBrokerReplicaMovementStrategy());
++    assertTrue(ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.isEnabledIn(chainedStrategy.chainBaseReplicaMovementStrategyIfAbsent()));
++    planner.addExecutionProposals(proposals, strategyOptions, chainedStrategy);
++    assertEquals(List.of(p0, p2, p1), getInterBrokerReplicaMovementsOneByOne(planner, proposals.size()));
++    planner.clear();
++
++    // Falls back to the default strategy for the next execution.
++    assertFalse(ThrottleAwareRoundRobinBrokerReplicaMovementStrategy.isEnabledIn(new PrioritizeLargeReplicaMovementStrategy()));
++    planner.addExecutionProposals(proposals, strategyOptions, null);
++    assertEquals(List.of(p0, p1, p2), getInterBrokerReplicaMovementsOneByOne(planner, proposals.size()));
++  }
++
++  @Test
++  public void testThrottleAwareRoundRobinBrokerStrategyRespectsReplicationThrottle() {
++    long throttle = 50L * BYTES_PER_MB;
++    ReplicaPlacementInfo r6 = new ReplicaPlacementInfo(6);
++    ReplicaPlacementInfo r7 = new ReplicaPlacementInfo(7);
++    // Three hot partitions (p0, p1, p2) and a cool partition (p3) moving to broker 2 from different leaders.
++    ExecutionProposal p0 = new ExecutionProposal(new TopicPartition(TOPIC1, 0), 10, _r0, List.of(_r0, _r1), List.of(_r0, _r2));
++    ExecutionProposal p1 = new ExecutionProposal(new TopicPartition(TOPIC1, 1), 10, _r3, List.of(_r3, _r4), List.of(_r3, _r2));
++    ExecutionProposal p2 = new ExecutionProposal(new TopicPartition(TOPIC1, 2), 10, _r5, List.of(_r5, r6), List.of(_r5, _r2));
++    ExecutionProposal p3 = new ExecutionProposal(new TopicPartition(TOPIC1, 3), 10, r7, List.of(r7, _r1), List.of(r7, _r2));
++    List<ExecutionProposal> proposals = List.of(p0, p1, p2, p3);
++    Map<TopicPartition, Double> writeRateByPartition = Map.of(p0.topicPartition(), 30.0 * BYTES_PER_MB,
++                                                              p1.topicPartition(), 30.0 * BYTES_PER_MB,
++                                                              p2.topicPartition(), 30.0 * BYTES_PER_MB,
++                                                              p3.topicPartition(), 5.0 * BYTES_PER_MB);
++    StrategyOptions strategyOptions = strategyOptionsFor(proposals);
++    int maxInterBrokerPartitionMovements = proposals.size();
++
++    // Only one hot partition starts per call, and the cool partition fills the remaining budget of broker 2.
++    ExecutionTaskPlanner planner =
++        new ExecutionTaskPlanner(null, new KafkaCruiseControlConfig(KafkaCruiseControlUnitTestUtils.getKafkaCruiseControlProperties()));
++    planner.addExecutionProposals(proposals, strategyOptions, new ThrottleAwareRoundRobinBrokerReplicaMovementStrategy());
++    List<ExecutionTask> inProgressTasks = planner.getInterBrokerReplicaMovementTasks(
++        readyBrokers(), Collections.emptySet(), maxInterBrokerPartitionMovements,
++        budget(Collections.emptyList(), writeRateByPartition, throttle));
++    assertEquals(Set.of(p0, p3), new HashSet<>(proposalsOf(inProgressTasks)));
++    inProgressTasks.forEach(task -> task.inProgress(0L));
++    // The other hot partitions wait while the movements to broker 2 are in progress.
++    assertTrue(planner.getInterBrokerReplicaMovementTasks(readyBrokers(), Collections.emptySet(), maxInterBrokerPartitionMovements,
++                                                          budget(inProgressTasks, writeRateByPartition, throttle)).isEmpty());
++    // Once these movements are finished, the next hot partition starts.
++    List<ExecutionTask> tasks = planner.getInterBrokerReplicaMovementTasks(
++        readyBrokers(), Collections.emptySet(), maxInterBrokerPartitionMovements,
++        budget(Collections.emptyList(), writeRateByPartition, throttle));
++    assertEquals(1, tasks.size());
++    assertEquals(1, planner.remainingInterBrokerReplicaMovements().size());
++
++    // Without the throttle-aware round-robin broker strategy, the replication throttle budget is ignored.
++    ExecutionTaskPlanner basePlanner =
++        new ExecutionTaskPlanner(null, new KafkaCruiseControlConfig(KafkaCruiseControlUnitTestUtils.getKafkaCruiseControlProperties()));
++    basePlanner.addExecutionProposals(proposals, strategyOptions, null);
++    tasks = basePlanner.getInterBrokerReplicaMovementTasks(readyBrokers(), Collections.emptySet(), maxInterBrokerPartitionMovements,
++                                                           budget(Collections.emptyList(), writeRateByPartition, throttle));
++    assertEquals(Set.copyOf(proposals), new HashSet<>(proposalsOf(tasks)));
++
++    // Without a replication throttle budget, all movements start.
++    planner.clear();
++    planner.addExecutionProposals(proposals, strategyOptions, new ThrottleAwareRoundRobinBrokerReplicaMovementStrategy());
++    tasks = planner.getInterBrokerReplicaMovementTasks(readyBrokers(), Collections.emptySet(), maxInterBrokerPartitionMovements, null);
++    assertEquals(Set.copyOf(proposals), new HashSet<>(proposalsOf(tasks)));
++
++    // A partition with a write rate higher than the throttle waits while another movement is in progress on its brokers ...
++    ExecutionProposal hot = new ExecutionProposal(new TopicPartition(TOPIC2, 0), 10, _r3, List.of(_r3, _r4), List.of(_r3, _r5));
++    Map<TopicPartition, Double> hotWriteRateByPartition = Map.of(hot.topicPartition(), 60.0 * BYTES_PER_MB,
++                                                                 p0.topicPartition(), 5.0 * BYTES_PER_MB);
++    ExecutionTask inProgressTask = new ExecutionTask(0L, new ExecutionProposal(p0.topicPartition(), 10, _r0, List.of(_r0, _r1),
++                                                                               List.of(_r0, _r5)),
++                                                     ExecutionTask.TaskType.INTER_BROKER_REPLICA_ACTION, 100L);
++    inProgressTask.inProgress(0L);
++    planner.clear();
++    planner.addExecutionProposals(List.of(hot), strategyOptionsFor(List.of(hot)), new ThrottleAwareRoundRobinBrokerReplicaMovementStrategy());
++    assertTrue(planner.getInterBrokerReplicaMovementTasks(readyBrokers(), Collections.emptySet(), maxInterBrokerPartitionMovements,
++                                                          budget(List.of(inProgressTask), hotWriteRateByPartition, throttle)).isEmpty());
++    // ... and starts alone when nothing is in progress on its brokers.
++    tasks = planner.getInterBrokerReplicaMovementTasks(readyBrokers(), Collections.emptySet(), maxInterBrokerPartitionMovements,
++                                                       budget(Collections.emptyList(), hotWriteRateByPartition, throttle));
++    assertEquals(List.of(hot), proposalsOf(tasks));
++  }
++
+   @Test
+   public void testGetIntraBrokerPartitionMovementTasks() {
+     ReplicaPlacementInfo r0d0 = new ReplicaPlacementInfo(0, "d0");
+@@ -502,6 +656,58 @@ public class ExecutionTaskPlannerTest {
+     assertEquals(0, planner.remainingInterBrokerReplicaMovements().size());
+   }
+ 
++  /**
++   * Get the inter-broker replica movements from the given planner one at a time (i.e. max one partition movement per call).
++   *
++   * @param planner The execution task planner to get the inter-broker replica movements from.
++   * @param numMovements The number of inter-broker replica movements to get.
++   * @return The proposals of the inter-broker replica movements in the order they are picked by the planner.
++   */
++  private List<ExecutionProposal> getInterBrokerReplicaMovementsOneByOne(ExecutionTaskPlanner planner, int numMovements) {
++    List<ExecutionProposal> movements = new ArrayList<>();
++    Map<Integer, Integer> readyBrokers = readyBrokers();
++    for (int i = 0; i < numMovements; i++) {
++      List<ExecutionTask> tasks = planner.getInterBrokerReplicaMovementTasks(readyBrokers, Collections.emptySet(), 1);
++      assertEquals(1, tasks.size());
++      movements.add(tasks.get(0).proposal());
++    }
++    assertEquals(0, planner.remainingInterBrokerReplicaMovements().size());
++    return movements;
++  }
++
++  private static ReplicationThrottleBudget budget(List<ExecutionTask> inProgressTasks,
++                                                  Map<TopicPartition, Double> writeRateByPartition,
++                                                  long throttle) {
++    return new ReplicationThrottleBudget(inProgressTasks, writeRateByPartition, task -> null,
++                                         brokerId -> throttle, brokerId -> throttle,
++                                         ExecutorConfig.DEFAULT_REPLICA_MOVEMENT_THROTTLE_WRITE_RATE_MARGIN);
++  }
++
++  private static Map<Integer, Integer> readyBrokers() {
++    Map<Integer, Integer> readyBrokers = new HashMap<>();
++    for (int brokerId = 0; brokerId < 8; brokerId++) {
++      readyBrokers.put(brokerId, MAX_BROKER_CONCURRENCY);
++    }
++    return readyBrokers;
++  }
++
++  private static List<ExecutionProposal> proposalsOf(List<ExecutionTask> tasks) {
++    List<ExecutionProposal> proposals = new ArrayList<>(tasks.size());
++    tasks.forEach(task -> proposals.add(task.proposal()));
++    return proposals;
++  }
++
++  private StrategyOptions strategyOptionsFor(List<ExecutionProposal> proposals) {
++    Set<PartitionInfo> partitions = new HashSet<>();
++    proposals.forEach(proposal -> partitions.add(generatePartitionInfo(proposal, false)));
++    List<Node> nodes = new ArrayList<>();
++    for (int brokerId = 0; brokerId < 8; brokerId++) {
++      nodes.add(new Node(brokerId, "null", -1));
++    }
++    Cluster cluster = new Cluster(null, nodes, partitions, Collections.emptySet(), Collections.emptySet());
++    return new StrategyOptions.Builder(cluster).build();
++  }
++
+   private Node[] generateExpectedReplicas(ExecutionProposal proposal) {
+     int i = 0;
+     Node[] expectedProposalReplicas = new Node[proposal.oldReplicas().size()];
+diff --git a/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/executor/PartitionWriteRateCacheTest.java b/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/executor/PartitionWriteRateCacheTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..0268e05f7fa6b40ca490af686872d5bb3e4ba52d
+--- /dev/null
++++ b/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/executor/PartitionWriteRateCacheTest.java
+@@ -0,0 +1,86 @@
++/*
++ * Copyright 2026 LinkedIn Corp. Licensed under the BSD 2-Clause License (the "License"). See License in the project root for license information.
++ */
++
++package com.linkedin.kafka.cruisecontrol.executor;
++
++import com.linkedin.cruisecontrol.monitor.sampling.aggregator.AggregatedMetricValues;
++import com.linkedin.cruisecontrol.monitor.sampling.aggregator.Extrapolation;
++import com.linkedin.cruisecontrol.monitor.sampling.aggregator.MetricValues;
++import com.linkedin.cruisecontrol.monitor.sampling.aggregator.ValuesAndExtrapolations;
++import com.linkedin.kafka.cruisecontrol.monitor.metricdefinition.KafkaMetricDef;
++import com.linkedin.kafka.cruisecontrol.monitor.sampling.holder.PartitionEntity;
++import java.util.HashMap;
++import java.util.Map;
++import org.apache.kafka.common.TopicPartition;
++import org.apache.kafka.common.utils.MockTime;
++import org.junit.Test;
++
++import static com.linkedin.kafka.cruisecontrol.common.TestConstants.TOPIC0;
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertTrue;
++
++public class PartitionWriteRateCacheTest {
++  private static final long REFRESH_INTERVAL_MS = 60000L;
++  private static final double BYTES_PER_KB = 1024.0;
++  private final TopicPartition _t0p0 = new TopicPartition(TOPIC0, 0);
++  private final TopicPartition _t0p1 = new TopicPartition(TOPIC0, 1);
++  private final TopicPartition _t0p2 = new TopicPartition(TOPIC0, 2);
++
++  @Test
++  public void testUpdateLastKnown() {
++    Map<TopicPartition, Double> lastKnown = new HashMap<>();
++    Map<PartitionEntity, ValuesAndExtrapolations> current = new HashMap<>();
++    current.put(new PartitionEntity(_t0p0), valuesAndExtrapolations(10.0, null));
++    current.put(new PartitionEntity(_t0p1), valuesAndExtrapolations(0.0, Extrapolation.NO_VALID_EXTRAPOLATION));
++    current.put(new PartitionEntity(_t0p2), valuesAndExtrapolations(3.0, Extrapolation.FORCED_INSUFFICIENT));
++    // A valid value updates the last known write rate, a partition without a valid value and history is omitted.
++    Map<TopicPartition, Double> writeRates = PartitionWriteRateCache.updateLastKnown(current, lastKnown);
++    assertEquals(Map.of(_t0p0, 10.0 * BYTES_PER_KB, _t0p2, 3.0 * BYTES_PER_KB), writeRates);
++    assertEquals(writeRates, lastKnown);
++
++    // Right after the window rolled, partitions without a sample in the new window keep their last known write rate.
++    current.put(new PartitionEntity(_t0p0), valuesAndExtrapolations(0.0, Extrapolation.NO_VALID_EXTRAPOLATION));
++    current.put(new PartitionEntity(_t0p1), valuesAndExtrapolations(5.0, Extrapolation.AVG_AVAILABLE));
++    current.put(new PartitionEntity(_t0p2), valuesAndExtrapolations(0.0, null));
++    writeRates = PartitionWriteRateCache.updateLastKnown(current, lastKnown);
++    assertEquals(Map.of(_t0p0, 10.0 * BYTES_PER_KB, _t0p1, 5.0 * BYTES_PER_KB, _t0p2, 0.0), writeRates);
++    // The returned write rates are a copy.
++    lastKnown.clear();
++    assertEquals(3, writeRates.size());
++  }
++
++  @Test
++  public void testRefreshInterval() {
++    MockTime time = new MockTime(0L, 0L, 0L);
++    Map<PartitionEntity, ValuesAndExtrapolations> current = new HashMap<>();
++    current.put(new PartitionEntity(_t0p0), valuesAndExtrapolations(10.0, null));
++    PartitionWriteRateCache cache = new PartitionWriteRateCache(time, REFRESH_INTERVAL_MS, () -> current);
++    assertEquals(Map.of(_t0p0, 10.0 * BYTES_PER_KB), cache.writeRatesInBytesPerSec());
++
++    // Not refreshed before the refresh interval passes.
++    current.put(new PartitionEntity(_t0p0), valuesAndExtrapolations(20.0, null));
++    time.sleep(REFRESH_INTERVAL_MS - 1);
++    assertEquals(Map.of(_t0p0, 10.0 * BYTES_PER_KB), cache.writeRatesInBytesPerSec());
++    // Refreshed once the refresh interval passed.
++    time.sleep(1);
++    assertEquals(Map.of(_t0p0, 20.0 * BYTES_PER_KB), cache.writeRatesInBytesPerSec());
++
++    // Reset forgets the cached and last known write rates.
++    current.put(new PartitionEntity(_t0p0), valuesAndExtrapolations(0.0, Extrapolation.NO_VALID_EXTRAPOLATION));
++    cache.reset();
++    assertTrue(cache.writeRatesInBytesPerSec().isEmpty());
++  }
++
++  private static ValuesAndExtrapolations valuesAndExtrapolations(double leaderBytesInKBps, Extrapolation extrapolation) {
++    MetricValues leaderBytesIn = new MetricValues(1);
++    leaderBytesIn.set(0, leaderBytesInKBps);
++    Map<Short, MetricValues> valuesByMetricId = new HashMap<>();
++    valuesByMetricId.put(KafkaMetricDef.commonMetricDefId(KafkaMetricDef.LEADER_BYTES_IN), leaderBytesIn);
++    Map<Integer, Extrapolation> extrapolations = new HashMap<>();
++    if (extrapolation != null) {
++      extrapolations.put(0, extrapolation);
++    }
++    return new ValuesAndExtrapolations(new AggregatedMetricValues(valuesByMetricId), extrapolations);
++  }
++}
+diff --git a/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/executor/ReplicationThrottleBudgetTest.java b/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/executor/ReplicationThrottleBudgetTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..42db540970f9294a6a2a743f17e424f5100c0035
+--- /dev/null
++++ b/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/executor/ReplicationThrottleBudgetTest.java
+@@ -0,0 +1,208 @@
++/*
++ * Copyright 2026 LinkedIn Corp. Licensed under the BSD 2-Clause License (the "License"). See License in the project root for license information.
++ */
++
++package com.linkedin.kafka.cruisecontrol.executor;
++
++import com.linkedin.kafka.cruisecontrol.model.ReplicaPlacementInfo;
++import java.util.Collection;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import org.apache.kafka.common.TopicPartition;
++import org.junit.Test;
++
++import static com.linkedin.kafka.cruisecontrol.common.TestConstants.TOPIC0;
++import static com.linkedin.kafka.cruisecontrol.executor.ExecutionTask.TaskType.INTER_BROKER_REPLICA_ACTION;
++import static com.linkedin.kafka.cruisecontrol.executor.ExecutionTask.TaskType.LEADER_ACTION;
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++
++public class ReplicationThrottleBudgetTest {
++  private static final long THROTTLE = 100L;
++  private static final long EXECUTION_ALERTING_THRESHOLD_MS = 100L;
++  private final ReplicaPlacementInfo _r0 = new ReplicaPlacementInfo(0);
++  private final ReplicaPlacementInfo _r1 = new ReplicaPlacementInfo(1);
++  private final ReplicaPlacementInfo _r2 = new ReplicaPlacementInfo(2);
++  private final ReplicaPlacementInfo _r3 = new ReplicaPlacementInfo(3);
++  private final ReplicaPlacementInfo _r4 = new ReplicaPlacementInfo(4);
++  private final Map<TopicPartition, Double> _writeRateByPartition = new HashMap<>();
++  private final Map<TopicPartition, Integer> _currentLeaderByPartition = new HashMap<>();
++  private int _nextPartition = 0;
++
++  @Test
++  public void testLeaderSideMultipliedByNumReplicasToAdd() {
++    // In progress: 30 on the leader side of broker 0 (one replica to add, to broker 1).
++    ExecutionTask inProgress = inProgress(task(30.0, _r0, List.of(_r0), List.of(_r0, _r1)));
++    ReplicationThrottleBudget budget = budget(List.of(inProgress), 0.0);
++    // 30 + 36 * 2 > 100 on the leader side of broker 0.
++    assertFalse(budget.fits(task(36.0, _r0, List.of(_r0), List.of(_r0, _r2, _r3))));
++    // 30 + 36 * 1 <= 100 on the leader side of broker 0.
++    assertTrue(budget.fits(task(36.0, _r0, List.of(_r0), List.of(_r0, _r2))));
++  }
++
++  @Test
++  public void testFollowerSide() {
++    // In progress: 60 on the follower side of broker 2.
++    ExecutionTask inProgress = inProgress(task(60.0, _r0, List.of(_r0), List.of(_r0, _r2)));
++    ReplicationThrottleBudget budget = budget(List.of(inProgress), 0.0);
++    // 60 + 50 > 100 on the follower side of broker 2, while the leader side of broker 1 has nothing in use.
++    assertFalse(budget.fits(task(50.0, _r1, List.of(_r1), List.of(_r1, _r2))));
++    // 60 + 40 <= 100 on the follower side of broker 2.
++    assertTrue(budget.fits(task(40.0, _r1, List.of(_r1), List.of(_r1, _r2))));
++    // Broker 2 as a leader does not share the follower side usage.
++    assertTrue(budget.fits(task(90.0, _r2, List.of(_r2), List.of(_r2, _r3))));
++  }
++
++  @Test
++  public void testMargin() {
++    // The margin applies to the write rate in use as well as to the write rate of the task.
++    ExecutionTask inProgress = inProgress(task(40.0, _r0, List.of(_r0), List.of(_r0, _r1)));
++    ExecutionTask task = task(40.0, _r2, List.of(_r2), List.of(_r2, _r1));
++    // 40 + 40 <= 100 without margin.
++    assertTrue(budget(List.of(inProgress), 0.0).fits(task));
++    // (40 + 40) * 1.25 = 100 <= 100.
++    assertTrue(budget(List.of(inProgress), 0.25).fits(task));
++    // (40 + 40) * 1.5 > 100.
++    assertFalse(budget(List.of(inProgress), 0.5).fits(task));
++    // Small partitions do not fill the throttle beyond throttle / (1 + margin): (40 + 40 + 5) * 1.25 > 100.
++    ReplicationThrottleBudget budget = budget(List.of(inProgress), 0.25);
++    budget.reserve(task);
++    assertFalse(budget.fits(task(5.0, _r3, List.of(_r3), List.of(_r3, _r1))));
++  }
++
++  @Test
++  public void testFitsIfNothingInUse() {
++    // A partition with a write rate higher than the throttle fits if nothing is in use on its brokers.
++    ExecutionTask hotTask = task(150.0, _r0, List.of(_r0), List.of(_r0, _r1));
++    assertTrue(budget(Collections.emptyList(), 0.2).fits(hotTask));
++    // But not if something is in use on any of its brokers.
++    ExecutionTask inProgress = inProgress(task(1.0, _r2, List.of(_r2), List.of(_r2, _r1)));
++    assertFalse(budget(List.of(inProgress), 0.2).fits(hotTask));
++    // Tasks that are not in progress or not inter-broker replica movements are not in use.
++    ExecutionTask pending = task(1.0, _r2, List.of(_r2), List.of(_r2, _r1));
++    ExecutionTask leaderAction = new ExecutionTask(0L, inProgress.proposal(), LEADER_ACTION, EXECUTION_ALERTING_THRESHOLD_MS);
++    leaderAction.inProgress(0L);
++    assertTrue(budget(List.of(pending, leaderAction), 0.2).fits(hotTask));
++  }
++
++  @Test
++  public void testReserveAccumulates() {
++    ReplicationThrottleBudget budget = budget(Collections.emptyList(), 0.0);
++    ExecutionTask task0 = task(40.0, _r0, List.of(_r0), List.of(_r0, _r2));
++    ExecutionTask task1 = task(40.0, _r1, List.of(_r1), List.of(_r1, _r2));
++    ExecutionTask task2 = task(40.0, _r3, List.of(_r3), List.of(_r3, _r2));
++    assertTrue(budget.fits(task0));
++    budget.reserve(task0);
++    // 40 + 40 <= 100 on the follower side of broker 2.
++    assertTrue(budget.fits(task1));
++    budget.reserve(task1);
++    // 80 + 40 > 100 on the follower side of broker 2.
++    assertFalse(budget.fits(task2));
++    // Reserving on the leader side of broker 4 makes it in use.
++    ExecutionTask hotTask = task(150.0, _r4, List.of(_r4), List.of(_r4, _r0));
++    assertTrue(budget.fits(hotTask));
++    budget.reserve(task(10.0, _r4, List.of(_r4), List.of(_r4, _r3)));
++    assertFalse(budget.fits(hotTask));
++  }
++
++  @Test
++  public void testPartitionWithoutWriteRate() {
++    ExecutionTask inProgress = inProgress(task(80.0, _r0, List.of(_r0), List.of(_r0, _r1)));
++    ReplicationThrottleBudget budget = budget(List.of(inProgress), 0.2);
++    // A partition without a known write rate needs nothing: 80 * 1.2 <= 100.
++    ExecutionTask unknownTask = task(null, _r0, List.of(_r0), List.of(_r0, _r1));
++    assertTrue(budget.fits(unknownTask));
++    budget.reserve(unknownTask);
++    // (80 + 3) * 1.2 <= 100 on both sides.
++    assertTrue(budget.fits(task(3.0, _r0, List.of(_r0), List.of(_r0, _r1))));
++    // (80 + 5) * 1.2 > 100.
++    assertFalse(budget.fits(task(5.0, _r0, List.of(_r0), List.of(_r0, _r1))));
++    // An in-progress partition without a known write rate does not make its brokers in use.
++    ExecutionTask unknownInProgress = inProgress(task(null, _r2, List.of(_r2), List.of(_r2, _r3)));
++    assertTrue(budget(List.of(unknownInProgress), 0.2).fits(task(150.0, _r2, List.of(_r2), List.of(_r2, _r3))));
++  }
++
++  @Test
++  public void testLeaderSideOfCurrentLeader() {
++    // The leadership of the in-progress partition moved from broker 0 to broker 3.
++    ExecutionTask inProgress = inProgress(task(60.0, _r0, List.of(_r0, _r3), List.of(_r0, _r3, _r1)));
++    _currentLeaderByPartition.put(inProgress.proposal().topicPartition(), 3);
++    ReplicationThrottleBudget budget = budget(List.of(inProgress), 0.0);
++    // Nothing is in use on the leader side of broker 0.
++    assertTrue(budget.fits(task(90.0, _r0, List.of(_r0), List.of(_r0, _r2))));
++    // 60 + 50 > 100 on the leader side of broker 3.
++    assertFalse(budget.fits(task(50.0, _r3, List.of(_r3), List.of(_r3, _r4))));
++    // A partition with an unknown current leader is charged to its old leader, i.e. broker 3: 60 + 40 <= 100, 60 + 50 > 100.
++    assertTrue(budget.fits(task(40.0, _r3, List.of(_r3), List.of(_r3, _r4))));
++    ExecutionTask unknownLeaderTask = task(50.0, _r3, List.of(_r3), List.of(_r3, _r4));
++    assertFalse(budget.fits(unknownLeaderTask));
++    // A moved leader is used for the task to start as well: broker 2 has nothing in use.
++    _currentLeaderByPartition.put(unknownLeaderTask.proposal().topicPartition(), 2);
++    assertTrue(budget.fits(unknownLeaderTask));
++  }
++
++  @Test
++  public void testCurrentLeaderAmongReplicasToAdd() {
++    // Broker 2 became the leader of the in-progress partition, so only broker 3 fetches it, from broker 2.
++    ExecutionTask inProgress = inProgress(task(60.0, _r0, List.of(_r0, _r1), List.of(_r2, _r3)));
++    _currentLeaderByPartition.put(inProgress.proposal().topicPartition(), 2);
++    ReplicationThrottleBudget budget = budget(List.of(inProgress), 0.0);
++    // 60 * 1 + 40 <= 100 on the leader side of broker 2.
++    assertTrue(budget.fits(task(40.0, _r2, List.of(_r2), List.of(_r2, _r4))));
++    // Nothing is in use on the follower side of broker 2.
++    assertTrue(budget.fits(task(90.0, _r1, List.of(_r1), List.of(_r1, _r2))));
++    // 60 + 50 > 100 on the follower side of broker 3.
++    assertFalse(budget.fits(task(50.0, _r4, List.of(_r4), List.of(_r4, _r3))));
++  }
++
++  @Test
++  public void testExceedsThrottle() {
++    ReplicationThrottleBudget budget = budget(Collections.emptyList(), 0.2);
++    // 80 * 1.2 <= 100.
++    assertFalse(budget.exceedsThrottle(task(80.0, _r0, List.of(_r0), List.of(_r0, _r1))));
++    assertEquals("", budget.exceededThrottles(task(80.0, _r0, List.of(_r0), List.of(_r0, _r1))));
++    // 90 * 1.2 > 100 on the leader side of broker 0 and the follower side of broker 1.
++    ExecutionTask hotTask = task(90.0, _r0, List.of(_r0), List.of(_r0, _r1));
++    assertTrue(budget.exceedsThrottle(hotTask));
++    assertEquals("leader throttle 100 B/s of broker 0, follower throttle 100 B/s of broker 1", budget.exceededThrottles(hotTask));
++    // 45 * 2 * 1.2 > 100 on the leader side of broker 0 only.
++    assertEquals("leader throttle 100 B/s of broker 0", budget.exceededThrottles(task(45.0, _r0, List.of(_r0), List.of(_r0, _r1, _r2))));
++    // Exceeding the throttle does not prevent the task from starting alone.
++    assertTrue(budget.fits(hotTask));
++  }
++
++  private ReplicationThrottleBudget budget(Collection<ExecutionTask> inProgressTasks, double margin) {
++    return new ReplicationThrottleBudget(inProgressTasks, _writeRateByPartition,
++                                         task -> _currentLeaderByPartition.get(task.proposal().topicPartition()),
++                                         brokerId -> THROTTLE, brokerId -> THROTTLE, margin);
++  }
++
++  /**
++   * Create an inter-broker replica movement task of a new partition with the given write rate.
++   *
++   * @param writeRate The write rate of the partition, or {@code null} if unknown.
++   * @param oldLeader The old leader.
++   * @param oldReplicas The old replicas.
++   * @param newReplicas The new replicas.
++   * @return The inter-broker replica movement task.
++   */
++  private ExecutionTask task(Double writeRate,
++                             ReplicaPlacementInfo oldLeader,
++                             List<ReplicaPlacementInfo> oldReplicas,
++                             List<ReplicaPlacementInfo> newReplicas) {
++    TopicPartition tp = new TopicPartition(TOPIC0, _nextPartition++);
++    if (writeRate != null) {
++      _writeRateByPartition.put(tp, writeRate);
++    }
++    ExecutionProposal proposal = new ExecutionProposal(tp, 10, oldLeader, oldReplicas, newReplicas);
++    return new ExecutionTask(0L, proposal, INTER_BROKER_REPLICA_ACTION, EXECUTION_ALERTING_THRESHOLD_MS);
++  }
++
++  private static ExecutionTask inProgress(ExecutionTask task) {
++    task.inProgress(0L);
++    return task;
++  }
++}
+diff --git a/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/monitor/sampling/AbstractKafkaSampleStoreTest.java b/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/monitor/sampling/AbstractKafkaSampleStoreTest.java
+index 132f1207884d1dd8460707a810c31ddc28202845..06b30a4153379162e731bf2e0f33cbf11ba14d7e 100644
+--- a/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/monitor/sampling/AbstractKafkaSampleStoreTest.java
++++ b/cruise-control/src/test/java/com/linkedin/kafka/cruisecontrol/monitor/sampling/AbstractKafkaSampleStoreTest.java
+@@ -32,7 +32,7 @@ import static org.junit.Assert.assertThrows;
+  * Unit test for {@link AbstractKafkaSampleStore}
+  */
+ @RunWith(PowerMockRunner.class)
+-@PowerMockIgnore("javax.management.*")
++@PowerMockIgnore({"javax.management.*", "org.easymock.*"})
+ @PrepareForTest(AbstractKafkaSampleStore.class)
+ public class AbstractKafkaSampleStoreTest {
+ 
+diff --git a/docs/wiki/User Guide/Configurations.md b/docs/wiki/User Guide/Configurations.md
+index 3354641428f6c8848d1214395915c1ca521e8477..9c87a53eb65d437bc0e8d34ba46181f8166e57f2 100644
+--- a/docs/wiki/User Guide/Configurations.md	
++++ b/docs/wiki/User Guide/Configurations.md	
+@@ -140,7 +140,8 @@ The following configurations are inherited from the open source Kafka client con
+ | metric.anomaly.analyzer.metrics                                    | String  | N         | ""                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | The metric ids that the metric anomaly detector should detect if they are violated.                                                                                                                                                                                                                                                                                         |
+ | topics.excluded.from.partition.movement                            | String  | N         | ""                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | The topics that should be excluded from the partition movement. It is a regex. Notice that this regex will be ignored when decommission a broker is invoked.                                                                                                                                                                                                                |
+ | default.replication.throttle                                       | Long	  | N         | null	                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | The replication throttle applied to replicas being moved, in bytes per second.	                                                                                                                                                                                                                                                                                             |
+-| replica.movement.strategies                                        | List    | N         | [com.linkedin.kafka.cruisecontrol.executor.strategy.PostponeUrpReplicaMovementStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeLargeReplicaMovementStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeSmallReplicaMovementStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeMinIsrWithOfflineReplicasStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeOneAboveMinIsrWithOfflineReplicasStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.BaseReplicaMovementStrategy] | A list of supported strategies used to determine execution order for generated partition movement tasks.                                                                                                                                                                                                                                                                    |
++| replica.movement.throttle.write.rate.margin                        | Double  | N         | 0.2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | The fraction by which the write rates are increased when checking whether the replication throttle of the source and destination brokers can carry the write rate of a partition in addition to the write rates of the inter-broker replica movements in progress on them, i.e. a movement starts if (1 + margin) * (write rates in progress + write rate of the partition) <= throttle. Used by ThrottleAwareRoundRobinBrokerReplicaMovementStrategy if the execution has a replication throttle.                   |
++| replica.movement.strategies                                        | List    | N         | [com.linkedin.kafka.cruisecontrol.executor.strategy.PostponeUrpReplicaMovementStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeLargeReplicaMovementStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeSmallReplicaMovementStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeMinIsrWithOfflineReplicasStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.PrioritizeOneAboveMinIsrWithOfflineReplicasStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.ThrottleAwareRoundRobinBrokerReplicaMovementStrategy, com.linkedin.kafka.cruisecontrol.executor.strategy.BaseReplicaMovementStrategy] | A list of supported strategies used to determine execution order for generated partition movement tasks.                                                                                                                                                                                                                                                                    |
+ | default.replica.movement.strategies                                | List	  | N	      | [com.linkedin.kafka.cruisecontrol.executor.strategy.BaseReplicaMovementStrategy]	                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | The list of replica movement strategies that will be used by default if no replica movement strategy list is provided.	                                                                                                                                                                                                                                                     |
+ | executor.notifier.class                                            | Class	  | N	      | class com.linkedin.kafka.cruisecontrol.executor.ExecutorNoopNotifier	                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | The executor notifier class to trigger an alert when an execution finishes or is stopped (by a user or by Cruise Control).	                                                                                                                                                                                                                                                 |
+ | demotion.history.retention.time.ms                                 | Long	  | N	      | 1209600000	                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | The maximum time in milliseconds to retain the demotion history of brokers.	                                                                                                                                                                                                                                                                                                |
+diff --git a/docs/wiki/User Guide/Pluggable-Components.md b/docs/wiki/User Guide/Pluggable-Components.md
+index b5ec4207754dec81c703992f914d67ab6d5c2bbd..713c056f694a2e8cfdca09bd52bc96cd8a71802b 100644
+--- a/docs/wiki/User Guide/Pluggable-Components.md	
++++ b/docs/wiki/User Guide/Pluggable-Components.md	
+@@ -82,6 +82,7 @@ Sometimes this could result in prolonged execution time due to some long tail ta
+ * **PrioritizeLargeReplicaMovementStrategy**: prioritize large sized replicas
+ * **PostponeUrpReplicaMovementStrategy**: prioritize replicas for partition having no out-of-sync replica
+ * **PrioritizeMinIsrWithOfflineReplicasStrategy**: prioritize tasks with (At/Under)MinISR partitions with offline replicas
++* **ThrottleAwareRoundRobinBrokerReplicaMovementStrategy**: spread replica movements across brokers in a round-robin manner (i.e. a broker gets another movement only after the other brokers had their turn), and consider all brokers hosting a replica of the partition (before or after the movement) as involved in the movement, and, if the execution has a replication throttle, start a movement only if the replication throttle of its source (i.e. the current leader of the partition) and destination brokers can carry the write rates of the movements in progress on them plus the write rate of the partition, i.e. `(1 + replica.movement.throttle.write.rate.margin) * (write rates in progress + write rate of the partition) <= throttle`, unless no movement is in progress on them, to avoid a single broker becoming the bottleneck of an execution
+ 
+ The strategies can be chained to use and can be dynamically set using `replica_movement_strategies` in corresponding request(e.g. [rebalance request](https://github.com/cruise-control-for-kafka/cruise-control/wiki/REST-APIs#trigger-a-workload-balance)).
+ 

@@ -1,0 +1,68 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "2000",
+          "/var/lib/kafka/d2": "2000",
+          "/var/lib/kafka/d3": "2000"
+        },
+        "CPU": {
+          "num.cores": "1"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #35 mini cluster, OVERSTATED: every log dir declared at 2000 MB while its tmpfs holds 250 MB -- the misconfigured operator of the PR's Troubleshooting entry."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "2000",
+          "/var/lib/kafka/d2": "2000",
+          "/var/lib/kafka/d3": "2000"
+        },
+        "CPU": {
+          "num.cores": "1"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #35 mini cluster, OVERSTATED: every log dir declared at 2000 MB while its tmpfs holds 250 MB -- the misconfigured operator of the PR's Troubleshooting entry."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "2000",
+          "/var/lib/kafka/d2": "2000",
+          "/var/lib/kafka/d3": "2000"
+        },
+        "CPU": {
+          "num.cores": "1"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #35 mini cluster, OVERSTATED: every log dir declared at 2000 MB while its tmpfs holds 250 MB -- the misconfigured operator of the PR's Troubleshooting entry."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "2000",
+          "/var/lib/kafka/d2": "2000",
+          "/var/lib/kafka/d3": "2000"
+        },
+        "CPU": {
+          "num.cores": "1"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #35 mini cluster, OVERSTATED: every log dir declared at 2000 MB while its tmpfs holds 250 MB -- the misconfigured operator of the PR's Troubleshooting entry."
+    }
+  ]
+}

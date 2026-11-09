@@ -1,0 +1,24 @@
+diff --git a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java
+index 5eb0fbd94ad946466579e59749f3012068f88aba..3f464b2c13c57e0ecd41964b72e25318bf254e82 100644
+--- a/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java
++++ b/cruise-control/src/main/java/com/linkedin/kafka/cruisecontrol/executor/Executor.java
+@@ -783,6 +783,8 @@ public class Executor {
+         long newFollowerThrottle;
+         String reason;
+         ValuesAndExtrapolations currentMetrics = currentMetricsByBrokerId.get(brokerId);
++        LOG.info("LABDIAG b{} metricCheck={} minIsr={} validWindow={} withinLimitPending", brokerId, canRunMetricsBasedCheck,
++                 brokersToDecreaseThrottle.contains(brokerId), hasValidCurrentWindowValues(currentMetrics));
+         if (brokersToDecreaseThrottle.contains(brokerId)) {
+           newLeaderThrottle = decreasedReplicationThrottle(leaderThrottle);
+           newFollowerThrottle = decreasedReplicationThrottle(followerThrottle);
+@@ -814,6 +816,10 @@ public class Executor {
+                                                                leaderBytesIn, replicationBytesIn);
+           reason = String.format("network headroom and the throttle needed by the write rate of moving partitions (leader: %d, "
+                                  + "follower: %d bytes/sec)", neededLeaderThrottle, neededFollowerThrottle);
++          LOG.info("LABDIAG b{} capIn={} capOut={} LBI={} LBO={} RBI={} RBO={} needL={} needF={} curL={} curF={} -> L={} F={}",
++                   brokerId, broker.capacityFor(Resource.NW_IN), broker.capacityFor(Resource.NW_OUT), leaderBytesIn, leaderBytesOut,
++                   replicationBytesIn, replicationBytesOut, neededLeaderThrottle, neededFollowerThrottle, leaderThrottle,
++                   followerThrottle, newLeaderThrottle, newFollowerThrottle);
+         }
+ 
+         if (newLeaderThrottle != leaderThrottle || newFollowerThrottle != followerThrottle) {

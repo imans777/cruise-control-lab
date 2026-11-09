@@ -1,0 +1,76 @@
+{
+ "brokerCapacities": [
+  {
+   "brokerId": "-1",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "10000",
+     "/var/lib/kafka/d2": "10000",
+     "/var/lib/kafka/d3": "10000",
+     "/var/lib/kafka/d4": "10000",
+     "/var/lib/kafka/d5": "10000"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr20 phantom: cc/capacity-jbod.json plus a /var/lib/kafka/d5 that Kafka does not have -- the empty, lowest-utilization dir every plan prefers"
+  },
+  {
+   "brokerId": "1",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "10000",
+     "/var/lib/kafka/d2": "10000",
+     "/var/lib/kafka/d3": "10000",
+     "/var/lib/kafka/d4": "10000",
+     "/var/lib/kafka/d5": "10000"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr20 phantom: cc/capacity-jbod.json plus a /var/lib/kafka/d5 that Kafka does not have -- the empty, lowest-utilization dir every plan prefers"
+  },
+  {
+   "brokerId": "2",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "10000",
+     "/var/lib/kafka/d2": "10000",
+     "/var/lib/kafka/d3": "10000",
+     "/var/lib/kafka/d4": "10000",
+     "/var/lib/kafka/d5": "10000"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr20 phantom: cc/capacity-jbod.json plus a /var/lib/kafka/d5 that Kafka does not have -- the empty, lowest-utilization dir every plan prefers"
+  },
+  {
+   "brokerId": "3",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "10000",
+     "/var/lib/kafka/d2": "10000",
+     "/var/lib/kafka/d3": "10000",
+     "/var/lib/kafka/d4": "10000",
+     "/var/lib/kafka/d5": "10000"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr20 phantom: cc/capacity-jbod.json plus a /var/lib/kafka/d5 that Kafka does not have -- the empty, lowest-utilization dir every plan prefers"
+  }
+ ]
+}

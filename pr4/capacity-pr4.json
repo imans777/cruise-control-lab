@@ -1,0 +1,72 @@
+{
+ "brokerCapacities": [
+  {
+   "brokerId": "-1",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "10000",
+     "/var/lib/kafka/d2": "10000",
+     "/var/lib/kafka/d3": "10000",
+     "/var/lib/kafka/d4": "10000"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr4/skew.py: tilted DISK so that broker 1 is over, 2 under, 3 inside the DiskUsageDistributionGoal band"
+  },
+  {
+   "brokerId": "1",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "11200",
+     "/var/lib/kafka/d2": "11200",
+     "/var/lib/kafka/d3": "11200",
+     "/var/lib/kafka/d4": "11200"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr4/skew.py: tilted DISK so that broker 1 is over, 2 under, 3 inside the DiskUsageDistributionGoal band"
+  },
+  {
+   "brokerId": "2",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "11900",
+     "/var/lib/kafka/d2": "11900",
+     "/var/lib/kafka/d3": "11900",
+     "/var/lib/kafka/d4": "11900"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr4/skew.py: tilted DISK so that broker 1 is over, 2 under, 3 inside the DiskUsageDistributionGoal band"
+  },
+  {
+   "brokerId": "3",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "10000",
+     "/var/lib/kafka/d2": "10000",
+     "/var/lib/kafka/d3": "10000",
+     "/var/lib/kafka/d4": "10000"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr4/skew.py: tilted DISK so that broker 1 is over, 2 under, 3 inside the DiskUsageDistributionGoal band"
+  }
+ ]
+}

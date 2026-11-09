@@ -1,0 +1,52 @@
+{
+ "brokerCapacities": [
+  {
+   "brokerId": "-1",
+   "capacity": {
+    "DISK": "40000",
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr20 scalar: one DISK number, no per-logdir map -- a non-JBOD capacity"
+  },
+  {
+   "brokerId": "1",
+   "capacity": {
+    "DISK": "40000",
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr20 scalar: one DISK number, no per-logdir map -- a non-JBOD capacity"
+  },
+  {
+   "brokerId": "2",
+   "capacity": {
+    "DISK": "40000",
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr20 scalar: one DISK number, no per-logdir map -- a non-JBOD capacity"
+  },
+  {
+   "brokerId": "3",
+   "capacity": {
+    "DISK": "40000",
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "100000",
+    "NW_OUT": "200000"
+   },
+   "doc": "pr20 scalar: one DISK number, no per-logdir map -- a non-JBOD capacity"
+  }
+ ]
+}

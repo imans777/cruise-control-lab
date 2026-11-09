@@ -1,0 +1,72 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Default for every broker in the lab; all three share the same log dirs. DISK is in MB, NW_IN/NW_OUT in KB/s. The DISK keys MUST be byte-identical to log.dirs as the broker reports them via describeLogDirs (container paths, no trailing slash), otherwise ClusterModel.createReplica throws 'Missing disk information for disk ... on broker ...'. CPU uses the num.cores form because SamplingUtils.skipBuildingPartitionMetricSample() silently drops every sample when a broker's core count is unknown; the form must be the same in every entry (numCoresConfigConsistencyChecker)."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 1, same as the -1 default. Listed explicitly because LoadMonitor.clusterCapacity() resolves capacity with allowCapacityEstimation=false and therefore never uses the -1 entry."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 2, same as the -1 default. Listed explicitly because LoadMonitor.clusterCapacity() resolves capacity with allowCapacityEstimation=false and therefore never uses the -1 entry."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "6000",
+        "NW_OUT": "12000"
+      },
+      "doc": "PR #13 lowcap: broker 3 declared at NW_IN 6000 / NW_OUT 12000 KB/s. Its live traffic is ~1500 KB/s produce + ~1500 KB/s replication in and ~6000 KB/s out, so at the default target utilization 0.8 the follower headroom is ~4800 - 3000 = ~1.8 MB/s and the leader headroom ~9600 - 7500 = ~2 MB/s: above the PR's 'needed' 600 KB/s for a hot move, below the ~3 MB/s this cluster needs to finish one."
+    }
+  ]
+}

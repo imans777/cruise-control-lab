@@ -1,0 +1,73 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Default for every broker in the lab; all three share the same log dirs. DISK is in MB, NW_IN/NW_OUT in KB/s. The DISK keys MUST be byte-identical to log.dirs as the broker reports them via describeLogDirs (container paths, no trailing slash), otherwise ClusterModel.createReplica throws 'Missing disk information for disk ... on broker ...'. CPU uses the num.cores form because SamplingUtils.skipBuildingPartitionMetricSample() silently drops every sample when a broker's core count is unknown; the form must be the same in every entry (numCoresConfigConsistencyChecker)."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000",
+          "/var/lib/kafka/d5": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "PR #8 scenario 'phantom': broker 1 lists /var/lib/kafka/d5, which is NOT in the broker's log.dirs and is never reported by describeLogDirs. Brokers 2 and 3 are untouched, so they are the control. This is the infrastructure-as-code case the PR is about: one capacity entry listing every disk the host could have, after one was dropped from log.dirs."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 2, same as the -1 default. Listed explicitly because LoadMonitor.clusterCapacity() resolves capacity with allowCapacityEstimation=false and therefore never uses the -1 entry."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "10000",
+          "/var/lib/kafka/d2": "10000",
+          "/var/lib/kafka/d3": "10000",
+          "/var/lib/kafka/d4": "10000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "Broker 3, same as the -1 default. Listed explicitly because LoadMonitor.clusterCapacity() resolves capacity with allowCapacityEstimation=false and therefore never uses the -1 entry."
+    }
+  ]
+}

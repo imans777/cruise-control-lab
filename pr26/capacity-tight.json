@@ -1,0 +1,72 @@
+{
+  "brokerCapacities": [
+    {
+      "brokerId": "-1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "2000",
+          "/var/lib/kafka/d2": "2000",
+          "/var/lib/kafka/d3": "2000",
+          "/var/lib/kafka/d4": "2000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "2000 MB per log dir instead of 10000, so disk.capacity.threshold=0.8 puts the limit at 1600 MB and stacked's d1 (1663 MB) VIOLATES IntraBrokerDiskCapacityGoal. The broker total (8000 MB) still leaves the inter-broker DiskCapacityGoal satisfied at ~2213 MB used, so only the intra-broker capacity goal fires."
+    },
+    {
+      "brokerId": "1",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "2000",
+          "/var/lib/kafka/d2": "2000",
+          "/var/lib/kafka/d3": "2000",
+          "/var/lib/kafka/d4": "2000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "2000 MB per log dir instead of 10000, so disk.capacity.threshold=0.8 puts the limit at 1600 MB and stacked's d1 (1663 MB) VIOLATES IntraBrokerDiskCapacityGoal. The broker total (8000 MB) still leaves the inter-broker DiskCapacityGoal satisfied at ~2213 MB used, so only the intra-broker capacity goal fires."
+    },
+    {
+      "brokerId": "2",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "2000",
+          "/var/lib/kafka/d2": "2000",
+          "/var/lib/kafka/d3": "2000",
+          "/var/lib/kafka/d4": "2000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "2000 MB per log dir instead of 10000, so disk.capacity.threshold=0.8 puts the limit at 1600 MB and stacked's d1 (1663 MB) VIOLATES IntraBrokerDiskCapacityGoal. The broker total (8000 MB) still leaves the inter-broker DiskCapacityGoal satisfied at ~2213 MB used, so only the intra-broker capacity goal fires."
+    },
+    {
+      "brokerId": "3",
+      "capacity": {
+        "DISK": {
+          "/var/lib/kafka/d1": "2000",
+          "/var/lib/kafka/d2": "2000",
+          "/var/lib/kafka/d3": "2000",
+          "/var/lib/kafka/d4": "2000"
+        },
+        "CPU": {
+          "num.cores": "2"
+        },
+        "NW_IN": "100000",
+        "NW_OUT": "200000"
+      },
+      "doc": "2000 MB per log dir instead of 10000, so disk.capacity.threshold=0.8 puts the limit at 1600 MB and stacked's d1 (1663 MB) VIOLATES IntraBrokerDiskCapacityGoal. The broker total (8000 MB) still leaves the inter-broker DiskCapacityGoal satisfied at ~2213 MB used, so only the intra-broker capacity goal fires."
+    }
+  ]
+}

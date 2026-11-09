@@ -1,0 +1,58 @@
+# Machine-local settings (local.env.example is the template) and per-run state
+/local.env
+/.env
+/.built-profile
+/.failed-disks
+.running-*
+.metadata_never_index
+.DS_Store
+__pycache__/
+*.pyc
+*.bak*
+*~
+
+# Cruise Control builds (./builds.sh) and release packages
+/builds/
+/dist/
+
+# Kafka data, broker config rendered by setup.sh, and the reporter jar it copies
+/b1/
+/b2/
+/b3/
+/kdata/
+/libs/
+/reassign/
+
+# Files the scripts generate
+/cc/cruisecontrol-lab.properties
+.merged*
+*.class
+/pr35/mini/reporter.jar
+
+# Outputs and logs of runs
+/logs/
+runs/
+/snapshots/
+*.out
+*.log
+/experiment-all/logs/
+/experiment-all/ui-screenshots/
+/experiment-all/pr-alone-results-*/
+/experiment-all/k421/k421-artifacts/
+/experiment-all/k421/throttle-ab-*.txt
+/experiment-all/minisr/m0-*.txt
+# session working logs; the REPORT.md next to each is the record
+/experiment-all/k421/PROGRESS.md
+/experiment-all/minisr/PROGRESS.md
+/pr10/runs-unfrozen/
+/fix123/
+
+# remote/: everything about the cluster it is pointed at stays local
+/remote/remote.properties
+/remote/cruisecontrol-remote.properties
+/remote/capacity.json
+/remote/logs/
+/remote/state/
+/remote/work/
+/remote/classes/
+/remote/old-*/

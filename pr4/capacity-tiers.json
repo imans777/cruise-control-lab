@@ -1,0 +1,72 @@
+{
+ "brokerCapacities": [
+  {
+   "brokerId": "-1",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "10000",
+     "/var/lib/kafka/d2": "10000",
+     "/var/lib/kafka/d3": "10000",
+     "/var/lib/kafka/d4": "10000"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "30300",
+    "NW_OUT": "61800"
+   },
+   "doc": "pr4/tiers.py: 10G tier (scaled; 1G = broker 1's own network load at plan time)"
+  },
+  {
+   "brokerId": "1",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "10000",
+     "/var/lib/kafka/d2": "10000",
+     "/var/lib/kafka/d3": "10000",
+     "/var/lib/kafka/d4": "10000"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "3030",
+    "NW_OUT": "6180"
+   },
+   "doc": "pr4/tiers.py: 1G tier (scaled; 1G = broker 1's own network load at plan time)"
+  },
+  {
+   "brokerId": "2",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "10000",
+     "/var/lib/kafka/d2": "10000",
+     "/var/lib/kafka/d3": "10000",
+     "/var/lib/kafka/d4": "10000"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "30300",
+    "NW_OUT": "61800"
+   },
+   "doc": "pr4/tiers.py: 10G tier (scaled; 1G = broker 1's own network load at plan time)"
+  },
+  {
+   "brokerId": "3",
+   "capacity": {
+    "DISK": {
+     "/var/lib/kafka/d1": "10000",
+     "/var/lib/kafka/d2": "10000",
+     "/var/lib/kafka/d3": "10000",
+     "/var/lib/kafka/d4": "10000"
+    },
+    "CPU": {
+     "num.cores": "2"
+    },
+    "NW_IN": "30300",
+    "NW_OUT": "61800"
+   },
+   "doc": "pr4/tiers.py: 10G tier (scaled; 1G = broker 1's own network load at plan time)"
+  }
+ ]
+}
