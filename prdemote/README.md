@@ -28,7 +28,7 @@ stayed at 3.3-9.0 MB against 14.4-14.7 MB on the leader, flat over 30 s.
 A zero quota only blocks while the broker's follower quota sensor reads above 0. This is reasoned from Kafka's
 `Sensor.checkQuotas` (0 <= 0 is "acceptable"), not measured. So `lab-prdemote-pace` (b1-led, followers on 3 and 2,
 listed only after they rejoined) and the `cclab-prdemote-trickle` container (20 KB/s) keep in-sync throttled bytes
-flowing on both brokers. An in-sync replica is never blocked.
+flowing on both brokers. A listed follower with zero fetch lag can continue fetching even after the quota is exceeded.
 
 ## Dry runs (items 3-6), all HTTP 200, status FIXED, pr18/expect.py PASS
 

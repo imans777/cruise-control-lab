@@ -54,6 +54,10 @@ operator's rate (S3, S7). The S8 execution recovered a broken-disk cluster in 10
   pass on a cluster where anything else has a replica on the dead broker. Either restrict the scan to
   the requested topics (a partition outside the request is not changed by it) or say in the docs that
   the request must cover every affected topic.
+* **Check the offline count per partition in `kafka_cluster_state`.** With RF 3 and two offline replicas,
+  decreasing RF to 2 leaves one offline and the request fails. A partition with no online replicas
+  anywhere in the cluster blocks every decrease on this build, even if it belongs to an internal topic.
+  The check runs before goal selection, so changing goals cannot bypass it.
 * Nits: the removal-only path logs `Removing replica movement throttles from brokers in the cluster:
   []`; every user error here is an HTTP 500 `IllegalStateException` (pre-existing, both builds).
 

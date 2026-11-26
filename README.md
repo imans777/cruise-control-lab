@@ -60,8 +60,25 @@ JBOD, and a section per PR. `AGENTS.md` is the brief for an AI assistant driving
 - Scenarios are dry runs unless the menu marks them **EXECUTES**; those move data on the lab cluster only.
 - `remote/remote.sh` connects a lab build, read-only, to a real cluster you reach through `ssh -D`. Its settings
   stay in gitignored files. A `dryrun=false` request sent through it **would move data on that cluster**.
+  See [switching remote targets and builds](#switching-remote-targets-and-builds).
 - `setup.sh`, `start-cc.sh` and `builds.sh` refuse to start below a free-disk floor; `./disk.sh` shows where the
   space went.
+
+## Switching remote targets and builds
+
+1. Once the executor is idle, stop the remote instance with `./remote/remote.sh 4`.
+2. Set `BOOTSTRAP_IP` for the new cluster. Run `./remote/remote.sh 5` to regenerate
+   `remote/capacity.json`. Startup reuses that file if it already exists. Set `NW_KBPS`
+   for the target when probing, since Kafka cannot report its network capacity.
+3. Select the target's `remote/remote.properties` and its own state files before starting with
+   `./remote/remote.sh 1`. The example disables startup recovery. If you enable recovery,
+   a checkpoint left over from the previous cluster can trigger an execution on the wrong target.
+
+If the local and remote Cruise Control instances share a build, stop both before rebuilding its jars.
+Remote status shows the Git revision recorded in `remote/.running-build` at the last start.
+For a UI-only update, copy the built assets into the existing `UI_DIST` directory. The remote
+container bind-mounts that directory. If you replace the directory itself, recreate the container
+to pick up the new mount.
 
 ## Scenarios
 

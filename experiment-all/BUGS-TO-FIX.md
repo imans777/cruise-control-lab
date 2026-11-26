@@ -8,7 +8,7 @@
     **min ISR 2 + ELR (2026-11-09):** `minisr/REPORT.md`. Nothing differs on either version; CC reads min ISR per topic (cached
     12 h). F3 the MinISR brake is blind and F4 upstream's MinISR cancel is random when RF == min ISR (both versions).
 
-2. Kafka 2.7.2 compatibility.
+2. Kafka 2.7.2 compatibility received a source review. See [the compatibility report](k421/REPORT.md).
 
 ## NEW
 

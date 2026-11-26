@@ -122,7 +122,9 @@ Per-item details: `k421-results.md`. Logs: `runs/*-k4.2.1.log` and `runs/batch-K
   The CC client talks to both versions, so the mixed state should work, but it wasn't run.
 - **The Testcontainers suites** (ExecutorTest, ExecutorRecoveryTest, the throttle helper tests) against `KAFKA_IMAGE=apache/kafka:4.2.1`.
   Upstream CI runs them on 4.3.2. They need the lab stopped (Docker memory), ~15 min.
-- **Kafka 2.7.2** has no lab scenario.
+- **Kafka 2.7.2, source review only** (`experiment-all` at `8eac0099`). Its broker supports the log-dir
+  throttle. Its log-dir responses omit total and usable bytes, limiting free-space checks. The reporter
+  from this build requires a broker JVM of 17 or newer. The lab has no ZooKeeper scenario for this version.
 - **prdemote items 7/8** ran only on the 4.2.1 and fresh 3.7.2 test datasets.
 
 **Update 2026-11-09** (`../minisr/REPORT.md`):

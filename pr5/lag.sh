@@ -7,9 +7,8 @@
 # Order matters:
 #   1. the 0 replication quota is written FIRST -- a broker-config write is routed to that broker,
 #      so it cannot be written while kafka2 is paused. leader/follower.replication.throttled.rate=0
-#      on brokers 1-3 and throttled.replicas='*' on this topic only: a quota of 0 is a hard stop
-#      for a replica not in ISR (HARNESS, measured), and in-sync replicas are exempt, so nothing
-#      else on the cluster is slowed.
+#      on brokers 1-3 and throttled.replicas='*' on this topic only. Its lagging replicas
+#      cannot catch up after the pause. Other topics are outside the throttle lists.
 #   2. a producer writes ~60 MB to the topic over ~60 s;
 #   3. 10 s in, kafka2 is PAUSED for 20 s -- longer than broker.session.timeout.ms (9 s), so it is
 #      fenced and dropped from every ISR -- then unpaused;

@@ -25,6 +25,11 @@ the proposal is the whole story: the layout you start with is the one you end wi
 | `base` | `3cb54bb0` | current upstream main — the exact rebase target |
 | `pr` | `c82e67af` | the PR's two commits rebased onto it |
 
+The scenario results below use the historical build in this table. The manifest pins `04fa44bcf`,
+which has the same Git tree as `c82e67af`. Upstream PR #2456 at `77d62e91e` later applied the
+goal’s 0.9 margin to `numUnbalancedDisks`. These dry runs cover goal behavior on the pinned build.
+Verifying the revised statistic requires the newer build and a JVM-level check.
+
 The rebase was clean and the build is green (`:cruise-control:jar`, plus
 `IntraBrokerDiskUsageDistributionGoalTest` 5/5 and `AbstractKafkaSampleStoreTest`
 4/4). None of main's 19 commits touched the four files the PR edits, which is why

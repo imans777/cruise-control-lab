@@ -657,7 +657,7 @@ TXT
         --add-config 'follower.replication.throttled.rate=1048576' >/dev/null
       K kafka-configs.sh --bootstrap-server kafka1:9092 --alter --entity-type topics --entity-name lagw \
         --add-config 'follower.replication.throttled.replicas=[0:3,1:3,2:3]' >/dev/null
-      # An in-sync follower keeps up at every fetch, so the throttle never blocks it: open a gap first, with a pause shorter than
+      # The follower-side throttle needs positive fetch lag. Open a gap first, with a pause shorter than
       # broker.session.timeout.ms (9 s) so that broker 3 is not fenced.
       docker pause cclab-kafka3 >/dev/null; sleep 7; docker unpause cclab-kafka3 >/dev/null
       sleep "${STARVE_SECS:-70}"

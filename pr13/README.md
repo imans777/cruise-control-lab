@@ -281,7 +281,7 @@ headroom is now admission's job -- proposed on fork PR #9 (issuecomment-63994628
 Found on the way (fixed in `40d0fe75`): in s13 hot-6's new replica on b3 became the LEADER ~3 s
 before the executor marked the move done; the adjuster charged the move's need to b3 as leader
 and raised b3's leader throttle 1 -> 2 MB/s for one run. Now only new replicas NOT in the ISR
-count (Kafka does not throttle in-sync replicas anyway).
+count toward the adjuster’s estimate for the move. Traffic from in-sync replicas on Kafka’s throttle lists still consumes quota.
 
 Not unit-testable, so lab-only evidence: the describeLogDirs progress check and the
 two-consecutive-checks debounce (both in `Executor`'s adjuster loop).

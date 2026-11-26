@@ -47,6 +47,8 @@ Put them under the PR's directory: a numbered item in `run.sh`, a cell in `cc.sh
 in `builds.tsv` for a new build (full SHA; a patch in `patches/` if the commit is not pushed anywhere), an overlay in
 `pr<N>/overlays/` (lab files as `@LAB@/...`), and the measured result in `pr<N>/README.md`. Prove a data layout with
 `plan/placement.py feasibility` before a 20-minute pre-fill. Outputs go to `pr<N>/runs/` (gitignored); never commit them.
+Use synthetic identifiers in published examples. Check staged text, patches and screenshots for operator names,
+host addresses, real topic names, broker and rack IDs, execution IDs, local paths and workstation details.
 
 ## Facts that cost hours to establish
 

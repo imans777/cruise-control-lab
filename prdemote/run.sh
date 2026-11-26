@@ -18,7 +18,7 @@
 # follower.replication.throttled.replicas lists ONLY the lagging replicas (1:3, 2:3, 3:3, 3:2). A 0 quota blocks a
 # lagging replica completely, but only while the broker's follower quota sensor reads > 0, so a second topic,
 # lab-prdemote-pace (2 partitions led by b1 on d1, followers on 3 and 2, a 20 KB/s trickle), keeps in-sync throttled
-# bytes flowing on both brokers. In-sync replicas are never blocked. Demotions move no data, so CC never touches these
+# bytes flowing on both brokers. Followers with zero fetch lag can keep fetching. Demotions move no data, so CC never touches these
 # throttles (ReplicationThrottleHelper ignores proposals without data movement).
 . "$(dirname "$0")/../lib.sh"
 PRN=demote; . "$LAB/prkit.sh"

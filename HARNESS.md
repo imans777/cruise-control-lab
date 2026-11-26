@@ -287,7 +287,10 @@ in the executor is `_leaderMovementTimeoutMs`, for leader actions, so a replica
 movement blocked this way is waited on forever). `pr17/zeroquota.py off` is the
 control: the same move completes in seconds.
 
-**Replication quota.** Measured with `./fix1/kept_follower.py`: a 1 MiB/s quota
+**In-sync traffic consumes replication quota.** Kafka counts bytes for every partition on the throttle list.
+When the quota is exhausted, the leader can block listed followers outside the ISR. A listed follower
+with positive fetch lag can throttle its own fetches even while it is still in the ISR. Budget for healthy replication
+and catch-up traffic together. Measured with `./fix1/kept_follower.py`: a 1 MiB/s quota
 carrying 1 MB/s of in-sync replication left a copy 0.1 MB/s on the follower side and ~0.07 MB/s
 on the leader side -- see "Fix 1" below.
 
@@ -976,6 +979,11 @@ one.
 
 ## Disk discipline
 
+`./disk.sh` reports active broker data and Cruise Control logs. Also check parked datasets with
+`./kver.sh` and the relay logs in `remote/logs/`. A parked dataset still occupies disk space.
+A disconnected tunnel can grow the relay log. The relay rate-limits repeated errors. On a later
+start or probe, the launcher rotates `relay.log` if it exceeds 50 MiB and retains one previous file.
+
 Cruise Control’s default logging uses a relative `./logs` directory. The lab launcher selects
 `cc/log4j2-lab.properties` to limit log growth. Allow extra space for replicas copied during a move.
 `./setup.sh` checks the profile footprint before formatting, and `./start-cc.sh` checks free space before launch.
@@ -1150,6 +1158,15 @@ With only `big` excluded the execution finishes inside one progress tick having
 moved nothing, which looks like a working rebalance and measures nothing. `big` is
 RF=3 on every broker so it cannot move anyway; `idle` is the one that has to be
 named. `./pr25/run.sh prep` does this.
+
+### Rolling broker restarts during a move
+
+Source review of `experiment-all` at `8eac0099` found that losing a broker in the target replica set can
+stop an entire inter-broker execution, including when the broker holds a replica that stays in the set.
+The integrated build rolls back the other in-flight moves. The baseline can leave reassignments running in Kafka
+after Cruise Control stops tracking them. Intra-broker moves are tracked per task. After a broker
+restart, Kafka can resume a log-dir copy that Cruise Control already marked dead. These are
+expectations from the code. The lab has no rolling-restart scenario for this sequence.
 
 ## PR #15 and PR #30 — the other two throttle PRs, and which covers what
 
@@ -2544,7 +2561,8 @@ in `pr4/README.md`; A/B base is `b2bea48e`. Facts worth keeping:
 
 * **A lagging (online, out-of-ISR) follower on demand** (`pr5/lag.sh`): 0 replication quota on every
   broker + `throttled.replicas=*` on ONE topic, a producer, then `docker pause kafka2` for 20 s (>
-  the 9 s session timeout). Only the scratch topic’s broker 2 replicas stay behind. Write the quota BEFORE the pause (a broker config write is routed to it).
+  the 9 s session timeout). Only the scratch topic is on the throttle list. Its broker 2 replicas
+  fall behind during the pause, and the zero quota then prevents them from catching up. Write the quota BEFORE the pause (a broker config write is routed to it).
 * **Failing a disk with only scratch replicas on it** (`pr5/evac.py`): one log-dirs-only reassignment
   moves everything else off it first (141 MB on b1/d3, 12 s unthrottled), `faildisk.sh` fails it,
   restore moves it all back.
