@@ -99,11 +99,11 @@ PROFILE=<name> ./topics.sh    # create + pin to log dirs + pre-fill   (slow)
 ./modelcheck.sh               # does CC's model agree with the cluster? run before trusting a plan
 ./throttle.sh                 # slow log-dir moves so an execution can be watched; ./throttle.sh N
 ./fix1/kept_follower.py cc|fix1|clean  # no CC: can a kept follower that fell out of the ISR catch up?
+./engine.sh status|stop|start # Docker Desktop on macOS
 ./limits.sh                   # what the VM and the containers may use; ./limits.sh N caps it
 ./faildisk.sh 3 d4            # take a log dir away from Kafka; status | restore
 ./ask.sh [-G|-j] "<endpoint?query>"  # one raw request, polled to completion
 ./stop.sh [--wipe] [--engine] # tear down; --engine stops Docker's VM too
-./engine.sh status|stop|start # Docker Desktop's VM on macOS, without its dashboard
 ./builds.sh [N|name|all]      # the Cruise Control builds: list, or make some
 ```
 
@@ -287,14 +287,7 @@ in the executor is `_leaderMovementTimeoutMs`, for leader actions, so a replica
 movement blocked this way is waited on forever). `pr17/zeroquota.py off` is the
 control: the same move completes in seconds.
 
-**In-sync replicas are never blocked, but their bytes COUNT.** (Corrected 2026-11-02: this
-paragraph used to say in-sync replicas are exempt and not to budget for them, and the PR #13
-v3 adjuster was built on that.) Kafka never blocks a follower that is in the ISR -- leader side
-`quota.isThrottled(tp) && !partition.inSyncReplicaIds.contains(replicaId)`, follower side
-`lag > 0` -- but both sides RECORD the bytes of every throttled partition, in-sync or not
-(`KafkaApis.sizeOfThrottledPartitions`, `ReplicaFetcherThread`). So the healthy followers'
-ordinary replication of a moving partition eats the quota first, and the copies and catch-ups
-share what is left. Budget for both. Measured with `./fix1/kept_follower.py`: a 1 MiB/s quota
+**Replication quota.** Measured with `./fix1/kept_follower.py`: a 1 MiB/s quota
 carrying 1 MB/s of in-sync replication left a copy 0.1 MB/s on the follower side and ~0.07 MB/s
 on the leader side -- see "Fix 1" below.
 
@@ -604,7 +597,7 @@ not there to sample. Two consequences:
   (`2/6 (33.33%) intra-broker partition movements completed`), which survive the
   final snapshot being cleared when the execution ends.
 - `IN_PROGRESS` *does* appear once a move outlives a tick. On PR #1's runs the
-  parallel execution showed it (six concurrent moves contending for one APFS volume,
+  parallel execution showed it (six concurrent moves contending for one filesystem,
   so each took longer than 10 s) while the serialized one never did — the presence
   of in-flight tasks is a statement about move duration, not about correctness.
   `pr1/execute.py` reports both and says which it used.
@@ -765,7 +758,7 @@ spread across `./trials.sh` runs can.
 served to a consumer relative to a byte written, i.e. `actual disk read bytes /
 NW_OUT bytes`. Tailing consumers are served from page cache and cost almost no
 disk reads (w → 0); backfill and cold reads hit the disk (w → 1). This lab cannot
-measure that for you — all four "disks" are bind mounts on one APFS volume — so
+measure that for you — all four "disks" are bind mounts on one filesystem — so
 derive it from real device counters. Note the tension this creates: the physically
 accurate weight for a cache-friendly workload is near zero, which is precisely
 where the goal stops working.
@@ -779,8 +772,7 @@ Re-derive any of this for a new profile with
 JBOD on KRaft shipped as **early access** in 3.7 and was explicitly *not
 recommended for production*; it became production-ready in **3.8**. Two of its
 documented rough edges dominate this rig, and both are control-plane logic in
-Scala/Java — nothing platform- or arm64-specific, and the official
-`apache/kafka:3.7.2` image is fine.
+Scala/Java in the stock `apache/kafka:3.7.2` image.
 
 - **Stuck future replicas.** An `alterReplicaLogDirs` move parks as
   `isFuture: true` forever while the executor reports the task complete. Because
@@ -826,72 +818,26 @@ of the retention target (floor 8 MB) — a per-topic `segment.bytes` is a
 `DYNAMIC_TOPIC_CONFIG` and **overrides** `log.segment.bytes` in
 `server.properties`, which is easy to get wrong.
 
-## Docker Desktop on macOS: driving it without the dashboard
+## Docker Desktop on macOS
 
-Only for Docker Desktop on macOS; any other Docker engine (Linux, Colima, ...) needs
-none of this, and the rest of the lab does not depend on it. `./engine.sh` was written
-for an install whose dashboard would not open (an old bundle on a much newer macOS:
-the window binary exits at once, while `docker`, `docker compose` and the API keep
-working). Without the window there is no Stop/Quit button, and an idle VM still
-reserves everything in Settings > Resources — which is what makes the machine crawl
-while the lab sits unused. `./engine.sh` drives the control socket the window would
-have used, `~/Library/Containers/com.docker.docker/Data/backend.sock`, so it is also
-the scriptable way to stop, start or resize the VM on a healthy install:
+Use `./engine.sh status` to check whether the VM is running and how much CPU and memory
+Docker Desktop may use. The script talks to the Desktop backend and works with the dashboard closed.
 
-| | |
-|---|---|
-| `POST /engine/stop` | stop the Linux VM, keep the ~60 MB backend |
-| `POST /engine/start` | start it again |
-| `POST /app/quit` | quit Docker Desktop altogether |
+| When you want to… | Command | What happens |
+|---|---|---|
+| Pause the workload | `./stop-load.sh` | Stops the producers and consumers. The brokers stay warm. |
+| Stop the lab | `./stop.sh` | Stops Cruise Control and the brokers. The formatted data stays on disk. |
+| Free the VM's memory | `./stop.sh --engine` | Stops the lab first, then stops Docker Desktop's VM. |
+| Quit Docker Desktop | `./stop.sh --quit` | Shuts down the lab and quits Desktop. This can release handles to deleted segments. |
 
-A `GET` on one of them answers `405 Method Not Allowed`, not `404`, which is how to
-check for a route without firing it. `./engine.sh start` falls back to `open -a Docker`
-when the backend itself is gone (with `autoStart` false in `settings.json`, a login
-does not bring it back).
+To resume a formatted lab, run `./engine.sh start`, then `docker compose up -d`. Once the
+brokers are ready, run `./load.sh` and start the Cruise Control build for your scenario.
+Stopping the Docker VM also interrupts other containers on that engine.
 
-**The VM's allowance is readable and writable over that same socket, which is the
-only way to change it with no UI.** `GET /settings` answers the live settings JSON
-(`cpus`, `memoryMiB`, `swapMiB`, `diskSizeMiB`, `useResourceSaver`) and a POST of a
-modified copy applies it and bounces the VM. `~/Library/Group Containers/group.com.docker/settings.json`
-may not be a usable route: from a normal shell the directory can be unreadable
-(`open()` is "Operation not permitted"), so the socket is it.
-
-This matters because Docker Desktop's default can hand the VM every CPU and half the
-memory — enough to make the machine unresponsive whenever the lab spikes (broker
-restarts, pre-fill, log-dir moves). `./limits.sh` is the lever, as a numbered menu:
-
-| | |
-|---|---|
-| `./limits.sh` | what macOS has, what the VM may take, each container's cap vs live use |
-| `./limits.sh 1` | cap the containers: brokers 1.0 cpu / 1500m, load generators 0.3 cpu / 350m |
-| `./limits.sh 2` | cap the VM (see `limits.sh` for the values) — stops the cluster, applies, brings it back |
-| `./limits.sh 3` | `./stop-load.sh` — instant and free |
-| `./limits.sh 4` | undo 1 |
-
-Measured after capping (2026-10-15): the producer still ran at its designed
-4.40 MB/s, brokers sat at 8–14% of their one-core cap, and **container memory fell
-from ~5.5 GB to ~1.75 GB** — most of that because a JVM sizes its default heap from
-what the container can see, so capping a load generator at 350m shrank its heap
-without touching any Kafka option. The container caps therefore cost nothing; it is
-the VM's `cpus` that gives cores back to macOS. Two mechanics worth knowing: compose
-`cpus`/`mem_limit` only take effect on a **recreate** (`up -d`), not a `restart`;
-and `./limits.sh 1` edits `docker-compose.yml` and `load.sh` in place, so option 4
-exists to take it back out.
-
-Cost tiers, cheapest first — the containers are only as expensive as the VM they run
-in, so the VM is the one that matters:
-
-| | |
-|---|---|
-| `./stop-load.sh` | drop the producers/consumers, keep the cluster warm |
-| `./stop.sh` | + Cruise Control and the brokers; data kept in `b1/b2/b3` |
-| `./stop.sh --engine` | + stop the VM (this is the one that frees the VM's memory) |
-| `./stop.sh --quit` | + quit Docker Desktop (also releases deleted-file space) |
-
-`./engine.sh stop` refuses while `cclab-` containers are up: stopping the VM under a
-live broker is a power cut on bind-mounted log segments. Restarting is
-`./engine.sh start && docker compose up -d && ./load.sh && ./start-cc.sh` — no
-`./setup.sh`, the formatted log dirs survive.
+On a laptop, run `./limits.sh` to compare host resources, the VM allowance and live container use.
+Option 1 edits `docker-compose.yml` and `load.sh` and recreates the containers so their CPU and memory
+limits take effect. Option 4 removes those caps. Option 2 changes the VM allowance and restarts the
+cluster. Set `VM_CPUS` and `VM_MEM_MIB` for the host before running it.
 
 ## Throttling log-dir moves, so an execution can be watched
 
@@ -954,10 +900,9 @@ staircase *in flight* (`>`) instead of only at its completion steps (`#`).
 disk does, `./faildisk.sh status` shows what is failed in both Kafka's and Cruise
 Control's view, and `./faildisk.sh restore` gives it back.
 
-The mechanism is `chmod 000` on the host directory. The log dirs are bind mounts and
-Docker Desktop performs container file access as the host user, so the host's permission
-bits are what the broker actually gets — container root does not get around them. Kafka
-then fails its next write there (it checkpoints every log dir every
+The scenario uses `chmod 000` on the bind-mounted directory. It requires a container
+runtime that enforces those host permissions for the broker process, as Docker Desktop does on
+macOS. Kafka then fails its next write there (it checkpoints every log dir every
 `log.flush.offset.checkpoint.interval.ms`, 60 s by default, and sooner if a partition on
 that disk takes a produce), routes the IOException through `LogDirFailureChannel`, marks
 the dir offline and tells the controller. Measured on this rig: **noticed in about three
@@ -1031,27 +976,15 @@ one.
 
 ## Disk discipline
 
-Two things will eat the disk, neither of them the dataset:
+Cruise Control’s default logging uses a relative `./logs` directory. The lab launcher selects
+`cc/log4j2-lab.properties` to limit log growth. Allow extra space for replicas copied during a move.
+`./setup.sh` checks the profile footprint before formatting, and `./start-cc.sh` checks free space before launch.
 
-- **Cruise Control's logs.** The shipped `config/log4j2.properties` writes to a
-  **relative** `./logs` (so into the repo worktree, not here), has **no size cap
-  or rollover limit**, and double-logs every line via additivity. Left running
-  against a dead cluster, `AdminMetadataManager` logs `Rebootstrapping with
-  Cluster(...)` at INFO per retry with no backoff — **30 GB in ten hours**, one
-  file of 26 GB. `cc/log4j2-lab.properties` caps every appender (~130 MB total),
-  silences that logger, and `start-cc.sh` points CC at it.
-- **Docker Desktop holding deleted files.** The VM
-  (`com.apple.Virtualization.VirtualMachine`) keeps virtiofs handles on the
-  bind-mounted segment files, so deleting them on the host — `./stop.sh --wipe`,
-  or Kafka's own retention — does **not** return the space. 3190 deleted files
-  were holding **32 GB** while `du` showed the directories empty. **Quitting
-  Docker Desktop releases it all** — `./stop.sh --wipe --quit`, since there is no
-  UI to quit from (next section). `./disk.sh` reports this explicitly.
-
-`./setup.sh` refuses to start below the profile's own footprint
-(`placement.py footprint`); `./start-cc.sh` refuses below 8 GB free.
-`.metadata_never_index` keeps Spotlight out, and `.vscode/settings.json` excludes
-`b*/` from the file watcher and search.
+On macOS, if `du` shows the broker directories shrinking but `df` shows little space returning,
+check the deleted-but-held files in `./disk.sh`. Docker Desktop's virtiofs file sharing can keep
+deleted Kafka segments open. If the VM holds those files, `./stop.sh --quit` shuts down the lab
+in order and releases them. The script keeps formatted data unless you specify `--wipe`.
+For the sparse VM image, compare the apparent and allocated sizes of `Docker.raw` in `./disk.sh`.
 
 ## Counting a build's AdminClient RPCs
 
@@ -2223,7 +2156,7 @@ in the **process group of the shell that launched it**, so anything signalling t
 group stops it. On 2026-10-23 a CC started that way went down fourteen minutes later,
 mid-session, with nobody asking: the log ends in a clean
 `Shutting down Cruise Control...` / `Cruise Control shutdown completed` sequence, there
-is no `hs_err_pid*`, and the disk had 25 GB free. **A graceful shutdown with no
+is no `hs_err_pid*`. **A graceful shutdown with no
 request behind it means a signal, not a crash** — which is worth knowing because it
 looks exactly like a crash until you read the log.
 
@@ -2311,9 +2244,7 @@ export KAFKA_LOG4J_OPTS="-Dlog4j.configurationFile=file:$LOG4J -Dkafka.logs.dir=
 ```
 
 Check it with `ps -ax -o command | grep KafkaCruiseControlMain | tr ' ' '\n' | grep logs.dir`.
-Old files are still sitting in the worktrees (`builds/cc-pr*/logs/`); the appenders are
-size-capped by `cc/log4j2-lab.properties`, so they are bounded, not a repeat of the
-30 GB incident.
+Earlier runs may have written logs in build worktrees. The lab configuration now caps its appenders.
 
 ## "No violation reported" has four meanings — only one of them is a verdict
 
@@ -2511,8 +2442,7 @@ broker 2, broker 2 (the kept follower, never the active controller) paused 40 s,
 | `fix1` | follower = added only | follower on 2 and 3: 1 MiB/s | back in the ISR in 11 s |
 | `fix1 --leader-rate 1048576 --rate 104857600` | follower = added only | leader on 1: 1 MiB/s | out 180 s later, 70 -> 177 MB behind (0.37 MB/s; the two copies 0.31 + 0.39) |
 
-* Fix 1 frees the kept follower from its OWN broker's follower quota -- the pattern a large
-  production cluster showed. It does nothing for the leader side: the leader's quota is per partition, cannot
+* A remote run showed a kept follower falling behind during a move. Fix 1 frees it from its own broker’s follower quota. It does nothing for the leader side: the leader's quota is per partition, cannot
   exempt one follower, and counts the in-sync replication too, so a leader throttle below the
   in-sync traffic plus the catch-ups strands every replica behind (run 3). That needs PR #13's
   floor (fix 2), not a list change.
@@ -2614,8 +2544,7 @@ in `pr4/README.md`; A/B base is `b2bea48e`. Facts worth keeping:
 
 * **A lagging (online, out-of-ISR) follower on demand** (`pr5/lag.sh`): 0 replication quota on every
   broker + `throttled.replicas=*` on ONE topic, a producer, then `docker pause kafka2` for 20 s (>
-  the 9 s session timeout). In-sync replicas are exempt from the quota, so only that topic's b2
-  replicas stay behind. Write the quota BEFORE the pause (a broker config write is routed to it).
+  the 9 s session timeout). Only the scratch topic’s broker 2 replicas stay behind. Write the quota BEFORE the pause (a broker config write is routed to it).
 * **Failing a disk with only scratch replicas on it** (`pr5/evac.py`): one log-dirs-only reassignment
   moves everything else off it first (141 MB on b1/d3, 12 s unthrottled), `faildisk.sh` fails it,
   restore moves it all back.
@@ -2642,7 +2571,7 @@ Facts worth keeping:
   plain `rebalance` alike (pre-existing).
 * On 3 racks every `remove_broker` is a RackAwareGoal 500; useful only for its error text and the
   `Optimization options: [excludedTopics=[...]` INFO line in the console `.out`.
-* macOS `wc -c` pads its number with spaces -- strip it before `tail -c +N`.
+* On macOS, `wc -c` may pad its count with spaces. Strip them before `tail -c +N`.
 
 ## PR #11 -- `OneReplicaPerPartitionMovementStrategy`
 
@@ -2749,9 +2678,9 @@ Facts worth keeping:
 `./pr35/run.sh` (6 scenarios), `./pr35/cc.sh pr|base lab|mini-true|mini-over`, `./pr35/mini.sh`, `./pr35/mini.py`,
 `pr35/DirSpace.java`. Results in `pr35/README.md`; A/B base is `f63d19c3`. Facts worth keeping:
 
-* **This lab's log dirs all report the host's one volume** in `describeLogDirs` (KIP-827 totalBytes/usableBytes): 471,482 MB
-  total, ~73,700 MB usable, on all twelve dirs. Anything that reads those numbers (PR #35's tracker does) sees ~398 GB "used"
-  per dir. `java -cp '<cc>/cruise-control/build/dependant-libs/*' pr35/DirSpace.java localhost:19092` prints them.
+* With several directories on one host filesystem (for example, one APFS volume on macOS),
+  `describeLogDirs` reports the same total and usable bytes
+  for each directory. Check the reported filesystem boundaries with `pr35/DirSpace.java` before interpreting a space refusal.
 * **A real per-dir filesystem, cheaply: the tmpfs mini cluster** (`pr35/mini/compose.yml`, project `cclab35`, ports
   29092-29094, 3 x `apache/kafka:4.3.2` x 3 dirs of 250 MB tmpfs). A dir that fills up really fails (`No space left on device`
   -> the dir offline), so "would the base have broken the disk?" is measurable, not inferred. Runs NEXT TO the lab (~650 MB of
@@ -2800,10 +2729,10 @@ Facts worth keeping:
 
 `./kver.sh` shows which Kafka runs; `./kver.sh 4.2.1` / `./kver.sh 3.7.2` switch. Each version keeps its own data set (b1-b3,
 `.env` with CLUSTER_ID + KAFKA_IMAGE, the stamps, the reporter jar); the other waits in `kdata/<version>/`. A first switch builds
-the START layout (setup + topics.sh + __consumer_offsets). Results and traps: `experiment-all/k421/REPORT.md`, `PROGRESS.md`.
+the START layout (setup + topics.sh + __consumer_offsets). See `experiment-all/k421/REPORT.md` for results and troubleshooting.
 
 Traps paid for there:
-- Docker Desktop can serve the OLD directory of a bind mount right after `mv` (a broker read the other set's meta.properties and
+- A bind mount can still expose the old directory of a bind mount right after `mv` (a broker read the other set's meta.properties and
   refused to start); kver.sh waits until a throwaway container sees the new cluster id.
 - A fresh cluster has no `__consumer_offsets` (drivers wait for 23 partitions) and none of the scratch topics old sessions left;
   other PRs' scratch topics change ReplicaDistributionGoal plans (pr13, pr13x9, pr24, pr29 preconditions).

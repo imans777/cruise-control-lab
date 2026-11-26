@@ -6,10 +6,8 @@
 #   ./stop.sh --engine           ... and stop Docker's Linux VM as well
 #   ./stop.sh --engine --quit    ... and quit Docker Desktop entirely
 #
-# --engine (Docker Desktop) is the one that gives the host its memory back: the
-# containers are only as costly as the VM they run in, and that VM keeps reserving
-# its configured RAM/CPUs for as long as it is up. It is a separate flag and
-# not the default because starting the VM again costs a couple of minutes.
+# On macOS, --engine also releases the Docker VM's resources. A normal stop
+# leaves the engine available for other projects.
 # Order matters -- containers first, VM last: stopping the VM under a live
 # broker is a power cut on bind-mounted log segments.
 . "$(dirname "$0")/lib.sh"

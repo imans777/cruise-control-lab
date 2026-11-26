@@ -12,8 +12,8 @@ A/B-tested against its exact merge base.
 
 ## What you need
 
-- Docker with Compose v2 (`docker compose`). Developed on macOS with Docker Desktop, with the VM capped at 4 CPUs /
-  4.5 GB; any Docker engine should do (`DOCKER_HOST` is honoured).
+- Docker with Compose v2 (`docker compose`). The scripts honor `DOCKER_HOST`. On macOS, the
+  [Docker Desktop guide](HARNESS.md#docker-desktop-on-macos) covers VM controls and resource limits.
 - About 25 GB of free disk for the default data set (`python3 plan/placement.py footprint` prints the exact
   figure), plus ~130 MB per Cruise Control build.
 - JDK 17, Python 3 (standard library only), git, curl, nc, lsof.

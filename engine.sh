@@ -6,21 +6,8 @@
 #   ./engine.sh start      bring it back
 #   ./engine.sh quit       stop the VM *and* quit Docker Desktop itself
 #
-# Docker Desktop on macOS only. Why this exists: it was written for an install
-# whose dashboard never opened (the window binary died at once; see "Docker
-# Desktop on macOS" in HARNESS.md), so there was no Stop/Quit button to click,
-# while a VM that nothing is using still holds everything set in Settings >
-# Resources. This drives the control socket the window would have used, which
-# also makes stopping and starting the VM scriptable on a healthy install:
-#
-#   POST /engine/stop   stop the VM, leave the ~60 MB backend running
-#   POST /engine/start  start it again
-#   POST /app/quit      quit Docker Desktop entirely
-#
-# A GET on one of them answers 405 Method Not Allowed, not 404: that is how to
-# check a route exists without firing it. After `quit`, `./engine.sh start` runs
-# `open -a Docker` to get the backend back; the engine starts fine without the
-# dashboard.
+# On macOS this uses Docker Desktop's backend socket and works with the dashboard
+# closed. After a full quit, the start command launches Docker Desktop again.
 . "$(dirname "$0")/lib.sh"
 
 SOCK="$HOME/Library/Containers/com.docker.docker/Data/backend.sock"
@@ -66,9 +53,7 @@ cclab_running() {
   { docker ps -q --filter name=cclab- 2>/dev/null || true; } | wc -l | tr -d ' '
 }
 
-# What the VM holds while idle is the *configured* reservation, not the resident
-# size ps prints for com.docker.virtualization (13 MB -- the guest's memory is
-# mapped into the VM, not resident in that process).
+# Read the VM reservation from the backend settings.
 reserved() {
   python3 - "$HOME/Library/Group Containers/group.com.docker/settings.json" <<'PY' 2>/dev/null || true
 import json, sys

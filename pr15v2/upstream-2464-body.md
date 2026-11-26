@@ -70,7 +70,7 @@ Manually removing throttle configs with `kafka-configs.sh` and re-running the re
    | `demote_broker` killed in its leadership phase | on | resumed (all checks passed), the remaining 10 leader movements done, broker demoted |
    | `remove_disks` killed mid-copy (one move done, a 150 MB future replica in flight) | on | resumed (logdir fingerprint, foreign-move and free-space checks passed), the future replica adopted, only the 2 pending moves started; the disk emptied |
 
-4. Overhead of persisting (synthetic plans, one replica moved per partition, JBOD logdirs; this machine's SSD; each write includes syncing the file and its directory):
+4. Overhead of persisting (synthetic plans, one replica moved per partition, JBOD logdirs; each write includes syncing the file and its directory):
 
    | partitions | file | write (JSON built in memory, no sync / streamed + synced) | garbage per write (built / streamed) | load at startup |
    |---|---|---|---|---|

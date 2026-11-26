@@ -37,7 +37,7 @@ Corrections to the analysis below, found while implementing:
 | Bug 3: set resume to true after the fact | Not possible today, by design | Resume on demand through `admin`, without a restart | M | New PR right after #15 |
 | Feature 1: cancel one movement | Feasible. A cancel cannot reuse DEAD (one DEAD task stops the execution) | Queue cancel requests for the execution thread. In-progress moves go ABORTING -> ABORTED (rolled back); pending moves go straight to ABORTED | L | New PR in phase D, after #17 |
 | Feature 2: queue rebalance_disk after a rebalance | Feasible. It needs a hand-off with no gap; today nothing reserves the executor between two executions | `rebalance?queue_rebalance_disk=true`. A completed execution goes straight into the disk phase under the same uuid, after waiting for a complete model | M | New PR in a new phase G, after #15 |
-| Feature 3: MinTopicLeadersPerBrokerGoal | (a) and (b) confirmed, your `.*` / `0` config triggers them; (c) corrected: the pin is silently dropped, see Status | Topics the request cannot move are held (not fixed, not failed on, not made worse); broker sets are honored | M | New PR in phase B, right after #34 |
+| Feature 3: MinTopicLeadersPerBrokerGoal | (a) and (b) confirmed, the `.*` / `0` config triggers them; (c) corrected: the pin is silently dropped, see Status | Topics the request cannot move are held (not fixed, not failed on, not made worse); broker sets are honored | M | New PR in phase B, right after #34 |
 | Feature 4: one movement per disk | The 2026-11-01 notes still hold | CC tracks how busy each disk is, picks and pins the destination disk (reusing PR #20's helper), and the planner adds a disk check | M-L | New PR in phase C, after #11 |
 
 ---
@@ -46,8 +46,8 @@ Corrections to the analysis below, found while implementing:
 
 **Verified.** One correction: the failure is not in `describeLogDirs`. Kafka refuses to create a future replica on a broker
 while **any** of its log dirs is offline (`LogManager.getOrCreateLog`: `!isNew && offlineLogDirs.nonEmpty` ->
-KafkaStorageException). This was established on your real 3.7.2 cluster on 2026-10-31: broker 2195 had a failed disk12,
-and all 6 moves between its healthy disks died within ~60 ms. `alterReplicaLogDirs` returns only the error code, so CC
+KafkaStorageException). In the remote lab, even moves between two healthy directories on the same
+broker failed while a third directory was offline. `alterReplicaLogDirs` returns only the error code, so CC
 logs the generic "Disk error when trying to access log file on the disk." and marks the task DEAD
 (`executor/ExecutorAdminUtils.java:325-328`). `describeLogDirs` only reports the dead dir with an error. The null log dir
 it reports for that dir's replicas is already handled (`ExecutorAdminUtils.java:83-91`, so the old NPE is gone).
@@ -65,9 +65,8 @@ What CC already knows, and why it still plans these moves:
    - takes the brokers that have a log-dir move in the proposals,
    - sends one `describeLogDirs` to them (live data; the model may be minutes old),
    - refuses the execution if any of their dirs reports an error. The message names the broker and its offline dirs,
-     the remedies, and the scope workaround. Example: "Broker 2195 has offline log dir(s) [/data/disk12]. Kafka refuses
-     every log-dir move on a broker with an offline log dir. Replace the disk, or remove it from log.dirs and restart
-     the broker, then retry. To balance the other brokers now, leave 2195 out with destination_broker_ids."
+     and explains how to recover. Repair the failed disk or remove it from `log.dirs` and restart the broker.
+     To balance other brokers first, exclude the affected broker from `destination_broker_ids`.
 2. Only brokers that the plan touches are checked. A broker with a bad disk whose healthy disks need no move does not
    block the others.
 3. `dryrun=true` is unchanged. The broker stats already print the disk as DEAD (#3's disk details). A one-line warning in
@@ -97,8 +96,6 @@ scope for `rebalance_disk`.
 | `replicationThrottleAdjusted` | (Integration PR#15 -> PR#13), also updated by the D2 commit | **Sticky**: the adjuster was on at some point during this execution. Set at start from the switch (`executor/Executor.java:2004,2144`); every switch ORs it in (`:1856`) | The adjuster's per-broker rates match no single value. Recovery therefore skips the throttle-value check (`:3013`) and removes leftovers without matching values (`:3067,3344`). An execution throttled only by the adjuster, with no `replication_throttle`, still counts as throttled (`:3232`) |
 | `replicationThrottleAdjustmentDisabled` | (Integration PR#15 -> PR#17) | **D2**: the operator switched the adjuster off during this execution. Only the admin switch writes it (`:1855`) | A resumed execution switches the adjuster off again (`:3075`), so the operator's throttle keeps holding |
 
-Your file shows `false` / `true`: the adjuster was on the whole time. That is the normal case.
-
 **Finding: the switch is not recorded at execution start.** Under D2, the switch stays off across executions. Suppose
 you switch the adjuster off **before** an execution. The file then says `false` / `false`. After a restart the switch
 reverts to the config (on), and the resumed execution runs **with** the adjuster even though it ran without it before.
@@ -114,7 +111,7 @@ Your manual throttle stops holding.
 - `OFF`: the adjuster was never on during this execution. On resume, it is switched off again (this fixes the finding).
   Recovery matches throttles by value, as it does today.
 
-The serde also reads the old pair, because the remote CC (b2db4814) writes it:
+The serde also reads the old pair, for compatibility with checkpoints from older builds:
 - `true` / `false` -> `ON`
 - `true` / `true` -> `TURNED_OFF`
 - `false` / any -> `OFF`
@@ -330,7 +327,7 @@ resume on.
 
 ## Feature 3: MinTopicLeadersPerBrokerGoal
 
-**Verified. A production config makes it bite:** `topics.with.min.leaders.per.broker=.*` and
+**Affected configuration:** `topics.with.min.leaders.per.broker=.*` and
 `min.topic.leaders.per.broker=0`. With these, **every topic** is subject to this hard
 goal, and its minimum is floor(leaders / eligible brokers). On N brokers, every topic with >= N partitions needs at
 least one leader on every broker.
@@ -343,7 +340,7 @@ the pattern ("...cannot be excluded. This error implies a config error."). With 
 - every request with `excluded_topics` fails;
 - every request with `included_topics` fails, because #6 turns all other topics into excluded ones
   (`servlet/handler/async/runnable/RunnableUtils.java:343-346`);
-- every request fails once `topics.excluded.from.partition.movement` is set. It is commented out on the remote today.
+- every request fails once `topics.excluded.from.partition.movement` is set.
 
 **(b) Requests that may move only new replicas: they fail on an untouched topic.** `topic_configuration` (RF change)
 optimizes with `onlyMoveImmigrantReplicas=true` (`UpdateTopicConfigurationRunnable.java:195-214`). The goal still walks
@@ -413,10 +410,8 @@ move`. Part 1 matches main, so it can go upstream. Then `(Integration PR#new -> 
   other tasks.
 - **Restart (#15).** The counts are rebuilt from Kafka: the new replicas of adopted tasks already exist and show their
   dirs. Nothing new is persisted.
-- **Limits (from the notes).** The throttle is per broker, not per disk, so one movement can still saturate an HDD. On
-  a large production run the hot spot was the read side (one broker led 11 movements). The per-broker limit already counts
-  that side, and the per-disk limit adds the disk under it. JBOD in Kafka 3.7 is early access: test pinning and stuck
-  futures in the lab first.
+- **Limits.** A single movement can saturate a disk. A remote run concentrated reads on a single source broker across several moves.
+  Check both the source and destination disks when investigating contention.
 
 **Effort.** M-L: ~250-350 main lines and ~250 test lines, plus a JBOD-lab run. This is above the 11-01 estimate of
 150-250 lines because of the destination-dir picker (with its space check) and rebuilding the counts after a restart.
@@ -429,7 +424,7 @@ planner loop (#9's budget, #11's steps, fix 3's hold-back). The commits:
 - later commits that adapt to it: `(Integration PR#15 -> PR#new)` (counts rebuilt for adopted tasks), and
   `(Integration PR#17 -> PR#new)` if the limit should be changeable at runtime
 
-Putting it last instead would avoid replaying phases D-F over it, but it would break your order-by-meaning rule.
+Placing it here keeps the concurrency constraints together when later integration commits are replayed.
 
 **Kafka 2.7.2.** Pinning works (preferred dir since 1.1). `describeLogDirs` has no total or usable bytes before 3.3, so
 the capacity config is used instead.

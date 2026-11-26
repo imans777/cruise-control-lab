@@ -74,7 +74,7 @@ Read the HARNESS section before you debug any of these as a setup problem.
   log dir makes `describeReplicaLogDirs` complete with nulls, not throw (an NPE in the progress loop on old builds).
   A stopped in-flight move is counted DEAD and FINISHED at once. HARNESS "PR #2".
 - **"Disk falls, du flat"**: a log-dir move that never promotes keeps deleted 10 MB index mappings alive on a 3.7.2 broker
-  (APFS on macOS also keeps their reservation). `grep -c '(deleted)' /proc/1/maps` in the broker shows it; restart that broker.
+  while its process is running. On macOS, APFS can keep that space allocated. `grep -c '(deleted)' /proc/1/maps` in the broker shows it; restart that broker.
 - **Building a worktree**: on a branch, never detached; delete a stale
   `cruise-control/src/main/resources/webroot/openapi.json` before building after a reset (it is regenerated only when
   `yaml/base.yaml` changes); `--offline` fails on current main. `builds.sh` does all three.

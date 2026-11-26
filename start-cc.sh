@@ -48,8 +48,7 @@ mkdir -p "$LOG_DIR"
 # Logging. This matters more than it looks: the repo's own config/log4j2.properties
 # hardcodes the RELATIVE path ./logs and this script cd's to $REPO, so CC's real log
 # files land in the worktree -- outside the gitignored lab dir and invisible here.
-# It also has no size cap and no rollover limit. On 2026-10-11 that combination wrote
-# 30 GB in ten hours (one 26 GB file) while CC retried a dead cluster.
+# The default configuration has no size cap or rollover limit.
 # cc/log4j2-lab.properties caps every appender and silences the flood; see its header.
 # kafka-cruise-control-start.sh only sets its own log4j path when KAFKA_LOG4J_OPTS is
 # empty (it is read through the CRUISE_CONTROL_LOG4J_OPTS alias since upstream

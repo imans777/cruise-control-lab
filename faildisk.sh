@@ -5,10 +5,8 @@
 #   ./faildisk.sh status            what is failed right now, in Kafka's and CC's view
 #   ./faildisk.sh restore           give every failed disk back and restart those brokers
 #
-# How: the log dirs are host bind mounts, so `chmod 000` on the host takes the
-# directory away from the broker inside the container -- Docker Desktop maps the
-# container's root to the host user, so the host's permission bits are what the
-# broker actually gets. Kafka then hits an IOException on its next write there
+# Docker Desktop on macOS enforces the host permissions on this bind mount.
+# A broker denied access by chmod 000 gets an IOException
 # (it checkpoints every log dir every log.flush.offset.checkpoint.interval.ms,
 # 60 s by default, and sooner if a partition on that disk takes a produce),
 # routes it through LogDirFailureChannel, marks the dir offline and tells the

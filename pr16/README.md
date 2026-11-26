@@ -750,8 +750,7 @@ Two reasons `du` exceeds the logical size, both expected and stable:
 
 - `retention.bytes` is enforced at **segment** granularity, so each partition
   settles up to one 64 MB segment above its cap — about +12% here;
-- index/timeindex files add ~0.4 GB, and APFS block accounting for the
-  preallocated ones adds more.
+- index files add space. On APFS, preallocated index files also affect the block count reported by `du`.
 
 So budget **~30 GB of free space**, not the ~21 GB the logical sizes suggest.
 The data does **not** grow from here: `retention.bytes` caps it and
@@ -770,23 +769,20 @@ are in `lib.sh`.
 
 ## Disk safety — read this before leaving it running
 
-The dataset is not what fills the disk. **Cruise Control's logs are.** On
-2026-10-11 a session reached 47 GB, of which 30 GB was a single log directory
-nobody was looking at. Three separate faults in the shipped
-`config/log4j2.properties` combined:
+The shipped `config/log4j2.properties` can exhaust disk space during repeated retries.
 
 | | fault | effect |
 |---|---|---|
 | 1 | `property.filename=./logs` is **relative**, and `start-cc.sh` must `cd $REPO` (the launcher globs its classpath relative to its own directory) | CC's real log files land in `$REPO/logs` — in the *worktree*, outside this gitignored dir, invisible in the editor. `-Dkafka.logs.dir` is passed but the config never reads it. |
-| 2 | `TimeBasedTriggeringPolicy` with **no size cap** and **no `DefaultRolloverStrategy max`** | one chatty hour wrote a single **26 GB** `kafkacruisecontrol.log.2026-10-11-14`, and nothing is ever deleted |
+| 2 | `TimeBasedTriggeringPolicy` with **no size cap** and **no `DefaultRolloverStrategy max`** | an individual log can grow without a size limit, and old files accumulate |
 | 3 | `logger.cruisecontrol` has its own `appenderRef` to `kafkaCruiseControlFile` *and* `rootLogger` references the same appender, with log4j additivity defaulting to true | every `com.linkedin.kafka.cruisecontrol` line is written **twice** |
 
 The flood itself came from
 `org.apache.kafka.clients.admin.internals.AdminMetadataManager`, which logs
 `Rebootstrapping with Cluster(...)` at **INFO on every AdminClient retry** with no
 backoff. Leave CC running after the brokers are gone — a laptop reboot, a Docker
-restart, `docker compose down` without `./stop.sh` — and it writes that line as
-fast as the disk accepts it: **99.6%** of all lines in the sample, ~26 GB/hour.
+restart, `docker compose down` without `./stop.sh` — and that line repeats
+until connectivity returns or the process stops.
 
 `cc/log4j2-lab.properties` fixes all of it and `start-cc.sh` points CC at it via
 `KAFKA_LOG4J_OPTS` (the launcher only picks its own config when that variable is
@@ -801,16 +797,12 @@ empty, and prepends `-Dkafka.logs.dir=$LOG_DIR` either way — which is the
   always passes). This is the only thing that can bound **stdout**, which goes
   wherever the launcher redirects it and which log4j cannot rotate.
 
-Container stdout is capped too: Kafka's `rootLogger` includes `stdout`, so
-everything in `server.log` is duplicated into Docker's json-file log, which lives
-in `Docker.raw` and only ever grows (macOS never shrinks that file).
-`docker-compose.yml` and `load.sh` set `max-size=10m, max-file=2` per container.
+Container stdout also includes Kafka’s server log. `docker-compose.yml` and `load.sh` set `max-size=10m, max-file=2` per container.
 In-container `server.log` is uncapped but reclaimed on every `./stop.sh`, since
 removing a container frees its writable layer.
 
-**`./disk.sh`** reports every sink at once — free space, per-broker/per-disk data,
-all three possible CC log directories (flagging the uncapped ones), `Docker.raw`
-apparent *and* actual size, and per-container log sizes. `./disk.sh --prune`
+**`./disk.sh`** reports free space, broker data, Cruise Control logs and container logs. On macOS it also compares the
+apparent and allocated sizes of `Docker.raw`. `./disk.sh --prune`
 empties the log sinks. `start-cc.sh` refuses to start under 8 GB free
 (`MIN_FREE_GB=4` overrides), because a real execution copies segments before
 deleting them and so transiently needs a few GB on top of the dataset.

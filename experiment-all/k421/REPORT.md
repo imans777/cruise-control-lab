@@ -91,16 +91,15 @@ Per-item details: `k421-results.md`. Logs: `runs/*-k4.2.1.log` and `runs/batch-K
 - The adjuster raised broker 3's follower throttle, then lowered it as headroom shrank (2.0 → 2.36 → 1.33 → 1.05 MB/s).
 - Broker 3 was above its declared capacity in 12% of samples. The README's older fork-#9 run had 4%, but at 6 MB/s and with the
   round-robin version of #9, so the two aren't comparable.
-- No same-build A/B on 3.7.2: the scenario needs a data set without other PRs' scratch topics, and yours has them (left in place).
+- No same-build A/B on 3.7.2: the scenario needs a data set without other PRs' scratch topics, and the original dataset already contained them.
 
-## Lab changes (local, nothing committed)
+## Switching test datasets
 
 - **`./kver.sh <version>`** switches the lab between Kafka versions. Each version keeps its own data set, and the one not running
   waits in `kdata/<version>/`; switching never deletes anything.
   - `./kver.sh` alone shows which version is running.
-  - Now: 3.7.2 runs, and 4.2.1 is parked (11 GB) with its START layout and no scratch topics.
-  - A switch takes ~1 min. It waits until Docker Desktop's bind mounts show the new data: once, a broker saw the old directory
-    right after the swap and refused to start, which its own cluster-id check caught.
+  - After a dataset swap, Docker Desktop can briefly expose the previous directory through a bind mount.
+    The driver reads the cluster ID from inside a container before starting the brokers.
 - `docker-compose.yml`, `lib.sh` and `stop.sh` take the image from `.env` (`KAFKA_IMAGE`; 3.7.2 when it's missing).
   `setup.sh` finds the current reporter jar name.
 - Driver fixes:
@@ -123,26 +122,11 @@ Per-item details: `k421-results.md`. Logs: `runs/*-k4.2.1.log` and `runs/batch-K
   The CC client talks to both versions, so the mixed state should work, but it wasn't run.
 - **The Testcontainers suites** (ExecutorTest, ExecutorRecoveryTest, the throttle helper tests) against `KAFKA_IMAGE=apache/kafka:4.2.1`.
   Upstream CI runs them on 4.3.2. They need the lab stopped (Docker memory), ~15 min.
-- **Kafka 2.7.2** (BUGS-TO-FIX note 2): not started.
-- **prdemote items 7/8** were never run on your 3.7.2 data set: the README leaves those executions to you. I ran them on the test
-  clusters only (4.2.1, and 3.7.2-fresh in the min ISR run).
+- **Kafka 2.7.2** has no lab scenario.
+- **prdemote items 7/8** ran only on the 4.2.1 and fresh 3.7.2 test datasets.
 
 **Update 2026-11-09** (`../minisr/REPORT.md`):
 - min ISR 2 with ELR is now covered on both versions.
 - Same-build 3.7.2 runs of items 24–26, 30 and C6 are done: item 30 never finishes on 3.7.2 either (F1).
 - Correction: prdemote item 3 answered 500 (no metric window yet, right after its CC cell's cold start) on every run. It is not a
   PASS; it passes once CC is warm.
-
-## Lab state left
-
-- Kafka **3.7.2** (your data set), START layout, producer only, no failed disks, and your scratch topics untouched.
-- The log-dir throttle is off. Your throttle settings are back exactly as they were before the A/B:
-  - `follower.replication.throttled.rate=0` on brokers 2 and 3;
-  - the throttled-replica lists of `lab-prdemote-urp` (1:3,2:3,3:3,3:2), `lab-prdemote-pace` (0:3,1:2) and `lab-pr30-slow` (99:2).
-
-  The A/B executions and `pr13x9/run.sh restore` had removed them.
-- `prdemote`'s lagging followers had already caught up when 3.7.2 came back (all in the ISR); `./prdemote/run.sh 1` rebuilds them.
-- `:9090` = experiment-all 8eac0099 (`builds/cc-ea-lab`), warm. It runs through pr41's cell; restart it with
-  `EA_REPO=builds/cc-ea-lab EA_REPLACES=builds/cc-ea-rf ./pr41/cc.sh pr`. Without the env, that cell starts the older 9c54f088.
-- To look at 4.2.1 yourself: `./kver.sh 4.2.1`, then start any cell. `./kver.sh 3.7.2` comes back.
-- Remote lab untouched.

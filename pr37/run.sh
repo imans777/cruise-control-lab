@@ -66,7 +66,7 @@ case "${1:-}" in
                                             pr: 200 NO-ACTION (x already meets its minimum; the untouched topics logged only)
   3     CONTROL plain rebalance             both: 200 FIXED, y gets leaders on brokers 2 and 3 (enforced as before)
   4     pinned z under .* (pin cell, experiment-all)   before: z not pinned (WARN); after: z only on 2,3, a leader on each
-  5     destination_broker_ids=2            base: 500 "Cannot make broker 1 ... __consumer_offsets" (the production case in README.md);
+  5     destination_broker_ids=2            base: 500 "Cannot make broker 1 ... __consumer_offsets" (see README.md);
                                             pr: 200 FIXED, broker 1 (offsets) and 3 (w) left below (logged only)
   6     destination_broker_ids=1            base: 500 on lab-pr37-w; pr: 200 FIXED, w left below on 2,3 (logged only)
   7     CONTROL destination_broker_ids=1,2,3   both: 200 FIXED, same plan as 3

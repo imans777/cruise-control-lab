@@ -449,11 +449,8 @@ backup/experiment-all-2026-11-03-8d4dc8e7. 56 commits:
 
 ## 2026-11-04: #37 v2 (destination brokers held, nothing held is VIOLATED); experiment-all -> 0f3cd2de
 
-- Reported: PR#37 looked buggy. Production dry runs on df2570c3 (2026-11-03) with `destination_broker_ids` +
-  MinTopicLeadersPerBrokerGoal all failed: "Cannot make broker <id> have at least 5 leaders from topic <topic>". A broker outside the list may get leadership but no replica; #37
-  held topics, not brokers; same on main. Lab: `pr37/run.sh 5` / `6` reproduce (`__consumer_offsets` lives on brokers 2,3
-  only; new scratch topic `lab-pr37-w` RF1 on broker 1), 7 is the control. The 20:06:17 RF-change 500 was "Missing hard
-  goals" (no `skip_hard_goal_check`), not #37.
+- The goal could reject a dry run scoped to destination brokers when an excluded broker had too few leaders.
+  Lab cases 5 and 6 reproduce it, and case 7 provides the control.
 - Then: scenarios 1 and 2 are wrong too: "They should not be VIOLATED ... an excluded topic should not get VIOLATED."
   In 2 the goal satisfied x (leaders 2, 3, 1); VIOLATED came only from untouched held topics (offsets, w, y, z).
 - Fix (folded into the one #37 commit, fork + upstream twin force-pushed d3ff99fc -> **c5c3bc90**, PR bodies/titles
@@ -545,7 +542,7 @@ backup/experiment-all-2026-11-03-8d4dc8e7. 56 commits:
 
 ## 2026-11-07: #15 gaps 1, 2, 3, 4, 5, 6, 7, 9, 12 -- 9c54f088 -> 0b0b6b84
 
-The list of 2026-11-04 (from 13 gaps found after a production restart mid disk phase): tested on the local lab, reported,
+The list of 2026-11-04 (recovery gaps during the disk phase): tested on the local lab, reported,
 verified 2026-11-07. Design, lab and results: `../pr15gaps/` (DESIGN.md, README.md).
 - Developed as WIP on `builds/cc-ea-p15g` (ea-p15g, on 0f8bfdd8 then rebased on 9c54f088); lab on that build: every scenario
   clean, old vs new for each gap (pr15gaps README, batches b1-b4). Two fixes found on the way: recovery read the replicas before
@@ -572,8 +569,7 @@ verified 2026-11-07. Design, lab and results: `../pr15gaps/` (DESIGN.md, README.
   tested tree), START layout restored, the prdemote throttles put back. builds/cc-ea-lab not rebuilt.
 
 ## 2026-11-07: BUGS-TO-FIX NEW backend 1 (intra-broker movements DEAD when their broker does not respond), into (PR#2) -- 0b0b6b84 -> 8eac0099
-The fix went into PR #2, then the push, the PRs and the fold. Analysis: a production run's 50 dead tasks (9c6e2d09) = CC losing
-Kafka (tunnel / host asleep); a dead intra movement is never cancelled, Kafka finished it, and the freed slot got a new movement.
+When a log-dir lookup times out, Kafka may still finish the copy. Releasing its slot early lets a broker exceed its movement limit.
 - Fork #2 (= upstream #2453, ONE shared branch `claude/amazing-franklin-whf3fj`): 4th commit **f6794cee** (signed off), pushed ff
   from bb47dc91. Lookup reports no-response tasks apart from offline ones (one shared deadline); no reply keeps the task IN_PROGRESS
   and its slot; DEAD only if the broker is not in the metadata or answers without an online logdir; a send without reply keeps the

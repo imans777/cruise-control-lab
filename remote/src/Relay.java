@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * proxy (ssh -D on the host, reached as host.docker.internal). Kafka clients ignore Java's SOCKS settings, so they cannot
  * use the proxy themselves.
  *
- *   java Relay host.docker.internal:11111 10.0.0.1:9092 10.0.0.2:9092 ...
+ *   java Relay host.docker.internal:11111 {@code <broker-ip>:9092 ...}
  */
 public class Relay {
   // At most one line per target and kind of failure per minute: while the proxy is down, the Kafka clients reconnect to

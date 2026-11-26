@@ -47,7 +47,7 @@ wait_brokers() {
   echo; echo "FATAL: the brokers did not come up"; docker compose logs --tail=40; exit 1
 }
 light_load() {
-  # Producers only (2026-11-06: the consumers made the laptop slow).
+  # Producers only to reduce background load.
   ./load.sh >/dev/null
   docker ps -a --filter name=cclab-cons- -q | xargs -r docker rm -f >/dev/null
 }
@@ -57,8 +57,8 @@ if [ -d "kdata/$want" ]; then
   for f in "${SET[@]}"; do [ -e "kdata/$want/$f" ] && mv "kdata/$want/$f" "$f"; done
   rm -rf "kdata/$want"
   . ./.env
-  # Docker Desktop's file sharing can serve the OLD directory for a while after the renames (2026-11-08: kafka1 read
-  # 3.7.2's meta.properties and refused to start). Start only once a throwaway container sees this set's cluster id everywhere.
+  # After renaming datasets, Docker Desktop can briefly expose the old directory.
+  # Check the cluster ID through the mounts before starting any broker.
   echo -n "waiting for the bind mounts to show cluster $CLUSTER_ID "
   for i in $(seq 1 30); do
     seen=$(for b in b1 b2 b3; do docker run --rm -v "$LAB/$b:/x:ro" "$IMG" sh -c 'cat /x/*/meta.properties' 2>/dev/null; done \

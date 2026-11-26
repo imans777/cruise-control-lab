@@ -19,10 +19,9 @@ Every scenario EXECUTES, but only scratch data moves: `lab-pr35-x` (20 MB) on th
 
 ## Two clusters, and why
 
-**The JBOD lab cannot exercise this PR.** Its log dirs are bind mounts of the host's disk, so `describeLogDirs` reports the same
-APFS volume for all twelve (`DirSpace.java`): total 471,482 MB, usable 73,767 MB. The tracker takes a dir's usage as
-`max(replica bytes, total - usable)` = **397,714 MB** and its capacity as `min(total, capacity config)` = **10,000 MB**, so every
-dir has "0 MB free" and every movement is refused (scenarios 1-2).
+The default JBOD lab mounts all log directories on one host filesystem. Kafka reports the same total
+and usable bytes for each. On macOS this happens when the directories share an APFS volume. The tracker compares filesystem-wide usage with the configured per-dir
+capacity and can report zero headroom on every dir. Use the mini cluster for per-disk capacity tests.
 
 **The mini cluster** (`pr35/mini/compose.yml`, project `cclab35`, ports 29092-29094): 3 x `apache/kafka:4.3.2`, 3 log dirs each,
 **every log dir its own 250 MB tmpfs** -- a separate filesystem per dir, as production JBOD has, so the numbers the tracker reads
@@ -54,8 +53,7 @@ Review notes:
 1. **Filesystem usage is compared against the CONFIGURED capacity** (scenarios 1-2). `used = max(replicas, total - usable)` and
    `capacity = min(total, config)` mix two scales: when the filesystem under a log dir holds more than the declared capacity of
    anything else -- other log dirs on the same filesystem, the OS, a bind mount, a disk declared smaller than it is to keep
-   headroom -- every movement to it is refused and the execution stops at once. On this lab: 20 MB into a dir with 93 MB of
-   replicas, declared at 10 GB, with 72 GB free on the disk -> "0 MB free". Suggestion: check the two limits separately --
+   headroom -- every movement to it is refused and the execution stops at once. Suggestion: check the two limits separately --
    `replica bytes + charges <= configured capacity` and `charges <= usable bytes` -- i.e. free = `min(config - replicas, usable)`.
    The converse is not run here: several log dirs on ONE filesystem each see the whole `usable`, so two concurrent movements into
    two of them can each fit and together overflow it.

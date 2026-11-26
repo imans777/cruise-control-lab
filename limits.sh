@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Stop the lab making the host unresponsive (Docker Desktop on macOS; 1 and 4 work with any engine).
+# Inspect or change lab resource limits. VM controls use Docker Desktop on macOS.
+# Options 1 and 4 change the lab containers' limits and work with other engines.
 #
 #   ./limits.sh          what the VM and the containers are ALLOWED, and what they use
 #   ./limits.sh 1        cap every container (CPU + memory)        -- no VM restart
@@ -7,23 +8,7 @@
 #   ./limits.sh 3        drop the load generators                  -- instant, free
 #   ./limits.sh 4        undo 1 (remove the container caps)
 #
-# There are two separate ceilings and only one of them is the reason the host
-# crawls:
-#
-#   * The Docker VM's allowance -- `cpus` and `memoryMiB` in Docker Desktop's
-#     settings. This is what macOS hands to the VM, and by default it can be
-#     every core. One busy moment in the lab and the VM can occupy every
-#     performance core, so the window server and everything else queue behind it. Capping this is the fix; it needs the VM restarted, which
-#     means the cluster goes down (the data in b1/b2/b3 survives).
-#   * Per-container limits -- what the brokers and load generators may use INSIDE
-#     the VM. These do not give macOS anything back by themselves, but they stop
-#     one runaway broker from driving the whole VM to its ceiling, and capping a
-#     container's memory also shrinks the JVM heap inside it, since the JVM sizes
-#     its default heap from what it can see.
-#
-# The VM allowance is read and written over Docker Desktop's backend control
-# socket, the one its dashboard uses -- the same socket ./engine.sh drives -- so
-# this works even without the dashboard (see HARNESS.md).
+# VM resource changes restart the engine. Container limits take effect on recreation.
 . "$(dirname "$0")/lib.sh"
 
 SOCK="${DOCKER_BACKEND_SOCK:-$HOME/Library/Containers/com.docker.docker/Data/backend.sock}"

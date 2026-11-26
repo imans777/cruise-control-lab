@@ -21,7 +21,7 @@ branch (on #2439), issue #2485; worktree `builds/cc-pr40`. experiment-all with #
     ./pr40/run.sh             numbered list; 1-2 dry runs on both cells, 3-4 EXECUTE on pr, 5 reset
     ./pr40/plan.py <json> <broker> <logdir>   per-disk space/I-O before and after, moves, the three checks
 
-Overlay `overlays/pr40.properties`: the pr1/pr39 lab overlay with the remote cluster's goals (Capacity, I/O, Usage;
+Overlay `overlays/pr40.properties`: the pr1/pr39 lab overlay with the test goals (Capacity, I/O, Usage;
 both bands 1.4).
 
 ## Results (2026-11-04, START layout of `stacked`)

@@ -4,9 +4,7 @@
 #   ./disk.sh            report
 #   ./disk.sh --prune    delete log files (and rolled logs) everywhere below
 #
-# Written after a run filled 30 GB of logs in ten hours without anyone noticing,
-# because CC's log4j config hardcodes a RELATIVE ./logs and the launcher cd's to
-# the repo -- so the files grew in the worktree, not in this (visible) lab dir.
+# The launcher can write relative logs in a build worktree.
 . "$(dirname "$0")/lib.sh"
 
 PRUNE=0; [ "${1:-}" = "--prune" ] && PRUNE=1
@@ -48,8 +46,8 @@ for d in "$LAB/logs" "$REPO_PR/logs" "$REPO_MAIN/logs"; do
 done
 
 hr; echo "DOCKER"
-# Container stdout goes to json-file logs inside Docker.raw, which macOS never
-# shrinks. compose + load.sh cap these at 10m x 2 per container.
+# Container stdout is stored in the Docker VM. On macOS, compare the apparent
+# size of the sparse Docker.raw image with the blocks allocated on disk.
 raw=$(ls -lh ~/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw 2>/dev/null | awk '{print $5}')
 [ -n "$raw" ] && echo "  Docker.raw (apparent):           $raw"
 du -h -d0 ~/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw 2>/dev/null \
@@ -69,12 +67,8 @@ if [ "$n" != "0" ]; then
 fi
 
 hr; echo "DELETED-BUT-HELD FILES"
-# The trap that cost 39 GB on 2026-10-12: Docker Desktop's VM
-# (com.apple.Virtualization.VirtualMachine) keeps virtiofs handles on the
-# bind-mounted segment files. Deleting them on the host -- ./stop.sh --wipe, or
-# Kafka's own retention -- does NOT return the space while the VM holds the
-# inode, and `du` shows the directory as empty, so nothing points at the cause.
-# Quitting Docker Desktop releases it all at once.
+# On macOS, Docker Desktop can hold virtiofs handles to deleted Kafka segments.
+# du no longer sees them, but df still counts the blocks until the handles close.
 lsof +L1 2>/dev/null | awk -v lab="$LAB" '$0 ~ lab {n++; s+=$(NF-3)}
   END{ if (n) printf "  %d deleted file(s) still open, %.2f GB UNRECLAIMED\n     -> quit Docker Desktop to release it\n", n, s/1073741824;
        else print "  none" }'

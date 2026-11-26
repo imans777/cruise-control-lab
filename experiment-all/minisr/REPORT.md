@@ -4,7 +4,6 @@ Build: experiment-all **8eac0099** (`builds/cc-ea-lab`). Run 2026-11-08 12:30 to
 
 - **4.2.1**: the test cluster from the k421 run. KRaft, MV 4.2-IV1, **ELR on**.
 - **3.7.2-fresh**: a new 3.7.2 cluster with the same START layout and load, and no scratch topics. `./kver.sh 3.7.2-fresh` built it.
-- Your own 3.7.2 data set stayed parked and untouched the whole time.
 
 ## Where Cruise Control gets min ISR
 
@@ -142,7 +141,7 @@ the throttled follower rejoin, the same mechanism as the flapping above.
 | 24 MBean inventory | identical (111 documented, 121 live) |
 | 25 inter-broker gauges | same, all PASS |
 | 26 stop mid-task | same (†) |
-| 30 inter-broker under a 1 MB/s throttle | **same: it never finishes on 3.7.2 either**. After 900 s it hovered at 55–65 of 69 MB, with #29's stall alert. That's F1 through CC; the 870 s pass on your data set was a lucky margin. |
+| 30 inter-broker under a 1 MB/s throttle | **same: it never finishes on 3.7.2 either**. After 900 s it hovered at 55–65 of 69 MB, with #29's stall alert. That's F1 through CC; the 870 s pass on the earlier dataset was a lucky margin. |
 | C6 #9 × #13 | same: succeeded, 4 moves; broker 3 above its declared capacity in 10% of samples (12% on 4.2.1) |
 
 ## Corrections to the k421 report
@@ -168,23 +167,6 @@ the throttled follower rejoin, the same mechanism as the flapping above.
   - `m1.sh [rf2|rf3] [upstream]` runs the brake scenario with an ISR/ELR/high-watermark sampler.
   - `m4.sh` runs the item batch.
   - `compare.sh A B` compares two item logs.
-
-## Lab state left
-
-- Kafka **3.7.2, your data set** is back, untouched during the test:
-  - min ISR never changed there (default 1);
-  - START layout, producer only;
-  - your throttles: follower rate 0 on brokers 2 and 3, and the throttled-replica lists of `lab-pr30-slow`, `lab-prdemote-pace`
-    and `lab-prdemote-urp`;
-  - your scratch topics.
-- `:9090` = experiment-all 8eac0099, warm. Restart it with `EA_REPO=builds/cc-ea-lab EA_REPLACES=builds/cc-ea-rf ./pr41/cc.sh pr`.
-- Parked, min ISR back to 1, no scratch topics:
-  - `kdata/4.2.1/` (7 GB);
-  - `kdata/3.7.2-fresh/` (10 GB), a clean 3.7.2 for same-build comparisons.
-
-  `./kver.sh 4.2.1`, `./kver.sh 3.7.2-fresh` and `./kver.sh 3.7.2` switch between them; `./experiment-all/minisr/minisr.sh 2`
-  turns on min ISR 2 on whichever is running.
-- 48 GB free. Remote lab untouched.
 
 ## Not covered
 

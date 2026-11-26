@@ -422,8 +422,7 @@ through `maybeApplyBalancingAction` -> `eligibleBrokers`, which honors `destinat
     minimum is rejected.
   - [11-04] Brokers outside `destination_broker_ids` are held too: their followers are still promoted (the
     parameter does not restrict leadership), but no replica is moved to them, and what promotion cannot fix no
-    longer throws. Found on a production cluster: every `destination_broker_ids` dry run failed with "Cannot make broker
-    <id> have at least 5 leaders from topic <topic>" (same on main).
+    longer throws. Earlier builds could reject a destination-scoped dry run when an excluded broker had too few leaders.
   - [11-04] Nothing held makes the goal VIOLATED any more (`optimize` returns true; one aggregated INFO line lists
     what stays below the minimum), like RackAwareGoal skipping excluded topics. The maintainer: an RF change that
     satisfies its own topic and an excluded topic must not read VIOLATED. Lab: pr37 1 FIXED, 2 NO-ACTION
@@ -723,7 +722,7 @@ MUST:
 `executorState.yaml`, `ExecutionTaskManagerTest`. In PR commit: drop #15's `isEntityLevelConfig` branch in
 `configsEqual` (redundant with #30's rule, which is already in, and unguarded), and put #15's
 `_removeOnlyOwnRates` / `isOwnRate` check after the lower-precedence skip in `buildRemoveThrottleRateOps`. S, MUST.
-- **[11-07] #15 gaps 1, 2, 3, 4, 5, 6, 7, 9, 12** (the list chosen on 2026-11-04 after a production restart; design and lab:
+- **[11-07] #15 gaps 1, 2, 3, 4, 5, 6, 7, 9, 12** (design and lab:
   `../pr15gaps/DESIGN.md`, `README.md`). In (PR#15), from fork #15's 8th commit 9797f696: a periodic checkpoint
   (`executor.state.checkpoint.interval.ms`, 5 min; gap 1), the resume count starts over once a resumed execution completes
   a task (2), admin concurrency / max movements / interval changes persisted (5), execution ids, start times, finished

@@ -1,20 +1,20 @@
 
-# Notes
+# Integration checks
 
-1- check how all these features and scenarios work in kafka 4.2.1. It should all work with 4.2.1.
+1. Kafka 4.2.1 compatibility.
     **DONE (2026-11-08):** `k421/REPORT.md`. Every scenario behaves as on 3.7.2 (experiment-all 8eac0099); no change needed for 4.2.1.
     Two findings that 3.7.2 shares, with proposals there: F1 a move never finishes when replication_throttle is at or below ~2x the
     partition's write rate; F2 remove_disks needs 5 valid windows after a CC start (#40). Switch the lab with `./kver.sh 4.2.1|3.7.2`.
     **min ISR 2 + ELR (2026-11-09):** `minisr/REPORT.md`. Nothing differs on either version; CC reads min ISR per topic (cached
     12 h). F3 the MinISR brake is blind and F4 upstream's MinISR cancel is random when RF == min ISR (both versions).
 
-2- Do the above check for kafka 2.7.2 but go in faster mode because that's not really important and I just want to check.
+2. Kafka 2.7.2 compatibility.
 
 ## NEW
 
 ### Backend
 
-1- intra-broker movement marked as DEAD with intra.broker.concurrent=2 because it couldn't fetch logdir info, maybe increase timeout/retry? I checked that the dead movement might still continue to finish but cruise-control marks it as dead which to an operator is ambigous. The reason might be connection lost from a cc instance to kafka that takes to long to reconnect and cause cc to mark them DEAD, so maybe with more retry/timeout it can track them back. Also check inter-broker to see if that has the same problem.
+1. A log-dir lookup timeout could release a movement slot while Kafka was still copying the replica.
     **DONE (2026-11-07):** fork PR #2 / upstream #2453, 4th commit `f6794cee` (also in experiment-all `8eac0099`, inside (PR#2)). A logdir
     request without a response no longer kills a movement: it stays in progress and keeps its slot; DEAD only if the broker is down
     (not in the metadata) or answers without an online logdir. A start request without a response is checked and re-sent if needed;
@@ -27,8 +27,6 @@
 ## OLD
 
 ## Bugs
-
-Here's the list of items that I'm gathering from real environment. After enough items are gathered, I will make a session to resolve them all.
 
 **Status (2026-11-03):** analysis and designs in `BUGS-TO-FIX-DESIGN.md` (with a status table at the top).
 - Bug 1 **DONE**: in PR #1 (fork commit `3fa43697`, upstream #2440), refused with an error naming the broker and its offline logdirs; lab `./pr1/run.sh 11`.
@@ -55,8 +53,8 @@ If they're redundant, remove one!
 
 ## UI Bugs (Done)
 
-**DONE:** 1-11 (2026-11-03), 12-15 (2026-11-04) and 16-17 (2026-11-07, from NEW) in the glass UI, `experiment-all-glass` `11406da` (fork PR imans777/cruise-control-ui#3). Screenshots of the item-1 summary: `ui-screenshots/`.
-With 12-15, from the review on :9095: Partition Load shows the logdirs inside the Leader / Followers cells, table headers are readable (no more "FollowerNwInRate"), and the queued disk rebalance has its own option group. Later reviews: the leadership tile counts reordered replicas, Fix buttons on the Cluster Load summary, the Targets table folds, Remove Disks and a partial disk rebalance show only their brokers' load difference, no Movement Type column, Partition Load sorts with a segmented control.
+**DONE:** 1-11 (2026-11-03), 12-15 (2026-11-04) and 16-17 (2026-11-07, from NEW) in the glass UI, `experiment-all-glass` `11406da` (fork PR imans777/cruise-control-ui#3).
+Changes in items 12–15: Partition Load shows the logdirs inside the Leader / Followers cells, table headers are readable (no more "FollowerNwInRate"), and the queued disk rebalance has its own option group. Later reviews: the leadership tile counts reordered replicas, Fix buttons on the Cluster Load summary, the Targets table folds, Remove Disks and a partial disk rebalance show only their brokers' load difference, no Movement Type column, Partition Load sorts with a segmented control.
 
 1- Show a summary of limit-passed items in the broker load page, so we know what are wrong in a glance.
 
@@ -74,7 +72,7 @@ With 12-15, from the review on :9095: Partition Load shows the logdirs inside th
 
 8- when we type a broker or topic name in the filter, it should highlight that broker in the list of replicas, etc. so it has better visibility.
 
-9- I don't think the floating tab should be the header, it should be the panel that we're using. for example in a table, the header should be floating when scrolled below it, or the refresh button should be floating in the execution tab because we may want to keep refreshing. Where there's broker/etc. filtering, that should be floating so it's accessible through long scroll of table. But I'm not sure how it looks.
+9- Keep table headers, filter controls and execution refresh accessible while scrolling.
 
 10- is it possible in partition load page to select some brokers and show all replicas on them in the granularity of disk?
 
@@ -82,9 +80,9 @@ With 12-15, from the review on :9095: Partition Load shows the logdirs inside th
 
 12- ability to clear selections in exclude/include topics
 
-13- make cpu utilization goal grey. Also if we select a goal and then selected "all" goals, it should add goals after the selected goals, not clearing that out. for example, currently BrokerSetAwareGoal is not selected when selecting "all". If I want that in, I have to manually select all goals. But better approach is I select BrokerSetAwareGoal first, and then select all, so other goals are appended to it. the "none" still unselects all goals even manually selected ones.
+13- Mark the CPU utilization goal as situational. Selecting all goals should append to existing choices in order. Selecting none should clear them.
 
-14- in topic replication factor change, the included/excluded topic doesn't do anything. If you agree, let's remove them. (I'm not sure why the backend supports this field!)
+14- Hide the unused topic include/exclude fields for replication-factor changes.
 
 15- the bugs/features listed in this file that are fixed and added to backend experiment-all branch (read the status section)
 
@@ -92,7 +90,7 @@ With 12-15, from the review on :9095: Partition Load shows the logdirs inside th
     Done: completed (green), dead (red), aborted (amber) and in progress in the partition bars, counted from the movement lists (CC's finished count adds all three); the Dead / Aborted flags count those lists (they read keys CC never sends, always 0). The Data bars say "finished" and note the dead movements in it: CC counts their whole size, and `/state` has no size per movement.
 
 17- In filter bar, it is written that rack is also searchable, but in reality it's not!
-    Done: a production cluster's racks are numbers, and a number only matched broker ids. A number now also matches a rack equal to it (`<rack>` -> every broker of that rack); the rack cell is marked.
+    Done: numeric filters previously matched only broker IDs. A number now also matches a rack equal to it (`<rack>` -> every broker of that rack); the rack cell is marked.
 
 ## Features (New PRs for themselves)
 
@@ -124,11 +122,11 @@ With 12-15, from the review on :9095: Partition Load shows the logdirs inside th
         - Re-queuing needs every request parameter of 2a persisted with the execution state.
         - Size M.
 
-3- min topic leader per broker doesn't have a good design. For example when trying to change topic replication factor of a topic, it errors that another topic which is not in the list of selected topic doesn't satisfy so it can't run. I believe in replication factor change or in other requests that use exclude/include topics, this should not error and should allow the movement. Another scenario: if a topic is limited to a set of brokers using BrokerSetAwareGoal, does min topic leader goal mistakenly errors because that goal prevents that topic from putting its partition to all brokers?
+3- A replication-factor change can fail on an unrelated topic. Check how minimum leader requirements interact with excluded topics and broker-set pinning.
 
 4- limit movements per disk: no log dir of any broker should start more than one movement at a time, so the side effects of movements on a single disk stay at minimum.
     Notes from the 2026-11-01 analysis:
     - Today CC limits movements only per broker and cluster-wide, and Kafka picks the disk of each new replica (the one with the fewest partitions, not the least busy or emptiest): CC sends only broker ids.
     - Needed: source disk = the disk of the leader's replica (from Kafka's log-dir listing; changes if leadership moves); destination disk = picked by CC (free of movements, enough space) and pinned before the movement starts (Kafka 3.7 supports it, like `log_dirs` in `kafka-reassign-partitions`); the planner starts a movement only when both disks are free, on top of the per-broker limit. Config defaults to off.
-    - Limits: one movement alone can still saturate an HDD, since the throttle is per broker, not per disk. On a large production run the destinations weren't crowded (1-2 movements per broker, 12 disks each); the hot spot was the read side (one broker led 11 movements), which the per-broker limit already counts. JBOD in Kafka 3.7 is early access: test destination pinning in the lab first.
+    - A single movement can saturate a disk. Check source and destination contention when testing the cap.
     - Estimate: ~150-250 main + ~200 test lines; touches the task planner, which #9 and #11 also change.

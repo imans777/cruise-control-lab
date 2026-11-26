@@ -131,7 +131,7 @@ in flight rather than only at its completion steps. Cruise Control's own
 `replication_throttle` cannot do this — see `review-comments.md` item 2.
 
 Note also that broker-by-broker was *faster per move* than parallel here, because
-all four "disks" are bind mounts on one APFS volume and six concurrent moves
+all four "disks" are bind mounts on one filesystem and six concurrent moves
 contend; on real separate spindles parallel would win the wall-clock comparison by
 more. The lab cannot measure that, and this is the one number in this file that
 would not carry over to real hardware.

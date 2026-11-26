@@ -2,14 +2,13 @@
 """Run ONE real rebalance_disk execution while one broker stops responding, and report how Cruise Control tracked it.
 
 BUGS-TO-FIX "NEW / Backend 1": Cruise Control marked intra-broker movements DEAD ("the destination disk is down")
-when a describeReplicaLogDirs request got no answer in time -- on a large production cluster, every time it lost its
-connection to Kafka -- while Kafka went on and finished them, and it then started more movements on those brokers
-than the concurrency allows.
+when a describeReplicaLogDirs request timed out. In the remote lab, Kafka continued copying after Cruise Control
+freed the slot. This scenario checks whether another movement can start on the same broker before the first finishes.
 
 The outage is a `docker pause` of one broker: its TCP connections stay open and it answers nothing, so every
 request to it times out, which is what a lost connection looks like to Cruise Control. Pauses stay under the broker
-session timeout (9 s), so the controller never fences the broker -- it stays in the metadata, as during the real
-outages. The paused broker must not be the KRaft quorum leader (checked).
+session timeout (9 s), so the controller never fences the broker -- it stays in the metadata throughout the simulated outage.
+The paused broker must not be the KRaft quorum leader (checked).
 
     pr2/outage.py <label> track [--broker 2] [--cycles 6] [--pause 6] [--gap 4] [--at-mb 15]
         pause the broker in cycles during the execution and let it finish

@@ -2,7 +2,7 @@
 
 Builds: `base` = main `f63d19c3` (`builds/cc-pr35-base`), `pr` = `builds/cc-f3` (`c5c3bc90` since 2026-11-04; was `d3ff99fc`), `pin` = the same with
 `TopicPatternBrokerSetMappingPolicy` pinning `lab-pr37-z` to brokers 2,3 (only meaningful on experiment-all, which has #34:
-`./experiment-all/run.sh 64`). Overlay = the lab's pr1 overlay + the remote cluster's min-leaders config:
+`./experiment-all/run.sh 64`). Overlay = the lab's pr1 overlay + the min-leaders configuration:
 `topics.with.min.leaders.per.broker=.*`, `min.topic.leaders.per.broker=0`, no config exclusion, and the goal added to `goals`.
 Every scenario is a dry run. `./pr37/run.sh prep` creates the scratch topics (y: 3 leaders on broker 1; x: RF1 [2],[3],[1];
 z: [1,2],[1,3],[2,1]; w: RF1 [1],[1],[1], added 2026-11-04); `./pr37/run.sh delete` removes them.
@@ -20,10 +20,9 @@ Logs: `runs/ab1-*.log`, `runs/ab2-*.log`, `../experiment-all/runs/62-*.log` .. `
 
 ## 2026-11-04: destination brokers held, and nothing held makes the goal VIOLATED (`d3ff99fc` -> `c5c3bc90`)
 
-Two things found on a production cluster and in this lab:
+A destination-scoped dry run in the remote lab exposed the first failure. The local scenarios reproduce both:
 
-- **`destination_broker_ids` failed the request** (production, experiment-all df2570c3, 2026-11-03: 500 "Cannot make broker <id>
-  have at least 5 leaders from topic <topic>"). A broker outside the list may get leadership (its followers promoted) but no
+- **`destination_broker_ids` failed the request** (HTTP 500 when the minimum leader count was unreachable). A broker outside the list may get leadership (its followers promoted) but no
   replica, and when promotion was not enough the goal threw. Same on main.
 - **Scenarios 1 and 2 reported VIOLATED** although the request did all it could: in 2 the goal satisfied x (leaders 2, 3, 1);
   the VIOLATED came only from untouched topics (`__consumer_offsets`, w, y, z), in 1 only from the excluded y. The expectation: "an

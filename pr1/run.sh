@@ -380,8 +380,7 @@ s11() {  # --------------------------------------------------------------------
   cat <<'TXT'
   Kafka refuses every replica movement between the disks of a broker while any of its
   log dirs is offline (KafkaStorageException). Before 3fa43697 such an execution started
-  and every task on that broker went DEAD within milliseconds (seen on the real 3.7.2
-  cluster, 2026-10-31). Fails broker 3's d4, then:
+  and the affected tasks went DEAD. Fails broker 3's d4, then:
     a) dry run, broker 3 only     -> still plans moves (dry runs are not checked)
     b) EXECUTE, broker 3 only     -> refused at once with the remedy, executor stays free
     c) EXECUTE, all brokers       -> refused too, because the plan moves disks on broker 3

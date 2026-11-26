@@ -54,7 +54,7 @@ case "${1:-}" in
     hr; echo "PR #40  remove_disks placed by the intra-broker goals        :9090 = $(cell)"; hr
     cat <<'TXT'
   base = experiment-all 0f3cd2de (IntraBrokerDiskCapacityGoal alone), pr = ad9f60fc (+ #40)
-  goals: Capacity, I/O, Usage; bands 1.4 (as on the remote cluster)
+  goals: Capacity, I/O, Usage; bands 1.4
   1  hot disk       remove broker 2's d2 (6 hot replicas), dry run on base then pr      ~6 min
   2  big disk       remove broker 1's d1 (3 big replicas), dry run on base then pr      ~6 min
   3  balanced first rebalance broker 2's disks, then remove its disk without a big   ~3 min  EXECUTES
